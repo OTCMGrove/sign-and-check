@@ -89,3 +89,51 @@ test("CACHED_AVATAR_REFS references valid deck phrase and local verified MP4", (
   const { phrase } = findPhrase(ref.deckId, ref.phraseId);
   assert.equal(phrase.target, ref.text);
 });
+
+import { SIGNER_AVATARS, normalizeAvatarId, avatarLabel, resolveReferenceAction, getPreferredAvatar } from "../frontend/src/avatars.js";
+import { setPreferredAvatar, getStoredAvatar } from "../frontend/src/storage.js";
+
+test("SIGNER_AVATARS lists all 5 built-in Sign-Speak avatars with friendly labels", () => {
+  assert.deepEqual(SIGNER_AVATARS.map((x) => x.id), ["default-female", "default-male", "v2-subject-1", "v2-subject-2", "v2-subject-3"]);
+  for (const x of SIGNER_AVATARS) assert.ok(x.label.length > 3);
+  assert.equal(normalizeAvatarId("bogus"), "default-female");
+  assert.equal(normalizeAvatarId("v2-subject-3"), "v2-subject-3");
+  assert.equal(avatarLabel("default-male"), "Male signer");
+});
+
+test("avatar preference is stored locally and invalid values fall back to default-female", () => {
+  const mem = new Map();
+  globalThis.window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) } };
+  let s = { preferences: { highContrast: false, largeText: false, avatar: "default-female" } };
+  assert.equal(getStoredAvatar(s), "default-female");
+  s = setPreferredAvatar(s, "v2-subject-2");
+  assert.equal(getStoredAvatar(s), "v2-subject-2");
+  assert.equal(getPreferredAvatar(s), "v2-subject-2");
+  assert.equal(JSON.parse([...mem.values()][0]).preferences.avatar, "v2-subject-2");
+  s = setPreferredAvatar(s, "<script>");
+  assert.equal(getStoredAvatar(s), "default-female");
+  assert.equal(getStoredAvatar({ preferences: {} }), "default-female");
+  delete globalThis.window;
+});
+
+test("resolveReferenceAction: cached clip only for default-female, demo note otherwise, generate when proxy connected", () => {
+  const refs = { "greet-hello-meet": { avatar: "default-female" } };
+  const base = { cachedRefs: refs, sessionCache: new Map(), proxyUrl: "" };
+  assert.equal(resolveReferenceAction({ ...base, phraseId: "greet-hello-meet", avatar: "default-female" }), "cached");
+  assert.equal(resolveReferenceAction({ ...base, phraseId: "greet-hello-meet", avatar: "default-male" }), "demo_note");
+  assert.equal(resolveReferenceAction({ ...base, phraseId: "family-book", avatar: "default-female" }), "demo_note");
+  assert.equal(resolveReferenceAction({ ...base, phraseId: "greet-hello-meet", avatar: "v2-subject-1", proxyUrl: "https://w.example" }), "generate");
+  const sess = new Map([["greet-hello-meet:v2-subject-1", { url: "x" }]]);
+  assert.equal(resolveReferenceAction({ ...base, sessionCache: sess, phraseId: "greet-hello-meet", avatar: "v2-subject-1", proxyUrl: "https://w.example" }), "session");
+});
+
+test("index.html exposes an accessible labeled Signer Avatar select with all 5 options", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('<label for="select-signer-avatar"'));
+  assert.ok(html.includes('id="select-signer-avatar"'));
+  for (const id of ["default-female", "default-male", "v2-subject-1", "v2-subject-2", "v2-subject-3"]) {
+    assert.ok(html.includes(`value="${id}"`), id);
+  }
+  assert.ok(html.includes('id="btn-generate-signer"'));
+});

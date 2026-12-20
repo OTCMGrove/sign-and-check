@@ -159,13 +159,32 @@ export async function createRealtimeClientSecret({ model, expiresAfterSeconds = 
   return body;
 }
 
-const ALLOWED_AVATARS = new Set([
-  "default-female",
-  "default-male",
-  "v2-subject-1",
-  "v2-subject-2",
-  "v2-subject-3",
-]);
+export const BUILTIN_AVATARS = [
+  { id: "default-female", name: "Default female signer", object: "avatar", custom: false },
+  { id: "default-male", name: "Default male signer", object: "avatar", custom: false },
+  { id: "v2-subject-1", name: "Subject 1 (v2, replaceable background)", object: "avatar", custom: false },
+  { id: "v2-subject-2", name: "Subject 2 (v2, replaceable background)", object: "avatar", custom: false },
+  { id: "v2-subject-3", name: "Subject 3 (v2, replaceable background)", object: "avatar", custom: false },
+];
+
+const ALLOWED_AVATARS = new Set(BUILTIN_AVATARS.map((a) => a.id));
+
+export function isBuiltInAvatar(id) {
+  return typeof id === "string" && ALLOWED_AVATARS.has(id);
+}
+
+/** List avatars available to the account (GET /v1/avatars). */
+export async function listAvatars(config, fetchImpl = fetch) {
+  const res = await fetchImpl(`${config.baseUrl}/avatars`, {
+    method: "GET",
+    headers: authHeaders(config.apiKey),
+  });
+  const body = await parseUpstreamJson(res, config.apiKey);
+  if (!res.ok) {
+    throw buildUpstreamError(res, body, config.apiKey);
+  }
+  return body;
+}
 
 /**
  * Optional: Generate a signing avatar video (POST /v1/sign/generations).
@@ -178,7 +197,14 @@ export async function createGenerationJob({ text, avatar = "default-female", mod
       code: "invalid_generation_text",
     });
   }
-  const safeAvatar = ALLOWED_AVATARS.has(avatar) ? avatar : "default-female";
+  const requestedAvatar = avatar === undefined || avatar === null || avatar === "" ? "default-female" : avatar;
+  if (!isBuiltInAvatar(requestedAvatar)) {
+    throw new SignSpeakError("Unknown signer avatar. Choose one of the 5 built-in Sign-Speak avatars.", {
+      status: 400,
+      code: "invalid_avatar",
+    });
+  }
+  const safeAvatar = requestedAvatar;
   const payload = {
     model: model || config.defaultSlgModel,
     input: { text: cleanText },

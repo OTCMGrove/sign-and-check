@@ -21,10 +21,13 @@ import {
 } from "./guardrails.js";
 import {
   SignSpeakError,
+  BUILTIN_AVATARS,
   createGenerationJob,
   createRealtimeClientSecret,
   createTranslationJob,
   getGenerationJob,
+  isBuiltInAvatar,
+  listAvatars,
   getTranslationJob,
   pollGenerationUntilDone,
   pollTranslationUntilDone,
@@ -142,6 +145,31 @@ export function createWorkerHandler({ fetchImpl = fetch, sleepImpl, quotaStore }
         // 8. Route: POST /api/generate (Sign-Speak SLG reference avatar video)
         if (path === "/api/generate" && request.method === "POST") {
           return await handleGenerate(request, config, store, cors, fetchImpl, sleepImpl);
+        }
+
+        // 8b. Route: GET /api/avatars (list signer avatars; falls back to the 5 built-in avatars)
+        if (path === "/api/avatars" && request.method === "GET") {
+          let avatars = BUILTIN_AVATARS;
+          let source = "builtin_fallback";
+          try {
+            const upstream = await listAvatars(config, fetchImpl);
+            const list = Array.isArray(upstream?.data) ? upstream.data : [];
+            const cleaned = list
+              .filter((a) => a && typeof a.id === "string" && /^[A-Za-z0-9_\-]{1,64}$/.test(a.id))
+              .map((a) => ({
+                id: a.id,
+                name: typeof a.name === "string" && a.name.trim() ? a.name.trim().slice(0, 120) : a.id,
+                object: "avatar",
+                custom: Boolean(a.custom),
+              }));
+            if (cleaned.length > 0) {
+              avatars = cleaned;
+              source = "sign_speak";
+            }
+          } catch {
+            // Upstream unavailable: serve the verified built-in list.
+          }
+          return jsonResponse({ object: "list", source, data: avatars }, 200, cors, config.apiKey);
         }
 
         // 9. Route: GET /api/generate/:id
@@ -326,11 +354,21 @@ async function handleGenerate(request, config, store, cors, fetchImpl, sleepImpl
     return jsonResponse({ error: { code: "invalid_json", message: "Invalid JSON body." } }, 400, cors, config.apiKey);
   }
 
+  // Validate avatar before consuming any quota
+  if (body.avatar !== undefined && body.avatar !== null && body.avatar !== "" && !isBuiltInAvatar(body.avatar)) {
+    return jsonResponse(
+      { error: { code: "invalid_avatar", message: "Unknown signer avatar. Choose one of the 5 built-in Sign-Speak avatars." } },
+      400,
+      cors,
+      config.apiKey,
+    );
+  }
+
   const quotaError = await enforceQuotas(request, config, store, 4, cors);
   if (quotaError) return quotaError;
 
   const job = await createGenerationJob(
-    { text: body.text, avatar: body.avatar, model: body.model },
+    { text: body.text, avatar: body.avatar || "default-female", model: body.model },
     config,
     fetchImpl,
   );

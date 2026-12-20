@@ -14,6 +14,7 @@ function defaultState() {
     preferences: {
       highContrast: false,
       largeText: false,
+      avatar: "default-female",
     },
     proxyUrl: "",
   };
@@ -72,4 +73,24 @@ export function recordPracticeAttempt(state, { phraseId, matched }) {
 
   saveState(next);
   return next;
+}
+
+const VALID_AVATARS = new Set(["default-female", "default-male", "v2-subject-1", "v2-subject-2", "v2-subject-3"]);
+
+/** Saves the learner's signer avatar preference locally (invalid values fall back to default-female). */
+export function setPreferredAvatar(state, avatarId) {
+  const next = {
+    ...state,
+    preferences: {
+      ...state.preferences,
+      avatar: VALID_AVATARS.has(avatarId) ? avatarId : "default-female",
+    },
+  };
+  saveState(next);
+  return next;
+}
+
+export function getStoredAvatar(state) {
+  const id = state?.preferences?.avatar;
+  return VALID_AVATARS.has(id) ? id : "default-female";
 }

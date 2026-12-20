@@ -98,6 +98,25 @@ function mockSignSpeakFetch({ pollStates = ["queued", "completed"], leakKeyOnErr
       });
     }
 
+    if (url.endsWith("/avatars") && (!init.method || init.method === "GET")) {
+      if (pollStates[0] === "avatars_fail") {
+        return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
+      }
+      return new Response(
+        JSON.stringify({
+          object: "list",
+          data: [
+            { id: "default-female", object: "avatar", name: "Default female signer", custom: false },
+            { id: "default-male", object: "avatar", name: "Default male signer", custom: false },
+            { id: "v2-subject-1", object: "avatar", name: "Subject 1 (v2, replaceable background)", custom: false },
+            { id: "v2-subject-2", object: "avatar", name: "Subject 2 (v2, replaceable background)", custom: false },
+            { id: "v2-subject-3", object: "avatar", name: "Subject 3 (v2, replaceable background)", custom: false },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
     if (url.endsWith("/realtime/client_secrets") && init.method === "POST") {
       return new Response(
         JSON.stringify({ value: "s8k_cs_ephemeral_session_only", expires_at: 1798000000 }),
@@ -106,8 +125,9 @@ function mockSignSpeakFetch({ pollStates = ["queued", "completed"], leakKeyOnErr
     }
 
     if (url.endsWith("/sign/generations") && init.method === "POST") {
+      const genPayload = JSON.parse(init.body);
       return new Response(
-        JSON.stringify({ id: "slggen_789", status: "queued", model: "slg.3.sm" }),
+        JSON.stringify({ id: "slggen_789", status: "queued", model: "slg.3.sm", avatar: genPayload.avatar }),
         { status: 202, headers: { "Content-Type": "application/json" } },
       );
     }
@@ -347,4 +367,69 @@ test("Returns 503 when SIGNSPEAK_API_KEY is missing", async () => {
   const worker = createWorkerHandler({ quotaStore: createQuotaStore() });
   const res = await worker.fetch(makeTranslateRequest(), baseEnv({ SIGNSPEAK_API_KEY: "" }));
   assert.equal(res.status, 503);
+});
+
+test("GET /api/avatars returns the 5 Sign-Speak avatars without leaking the key", async () => {
+  const { fetchImpl, calls } = mockSignSpeakFetch();
+  const worker = createWorkerHandler({ fetchImpl, quotaStore: createQuotaStore() });
+  const res = await worker.fetch(
+    new Request("https://proxy.example.workers.dev/api/avatars", { headers: { Origin: ALLOWED_ORIGIN } }),
+    baseEnv(),
+  );
+  assert.equal(res.status, 200);
+  const raw = await res.text();
+  assert.equal(raw.includes(FAKE_SECRET), false);
+  const body = JSON.parse(raw);
+  assert.equal(body.source, "sign_speak");
+  assert.deepEqual(body.data.map((a) => a.id), ["default-female", "default-male", "v2-subject-1", "v2-subject-2", "v2-subject-3"]);
+  assert.equal(calls[0].headers.Authorization, `Bearer ${FAKE_SECRET}`);
+});
+
+test("GET /api/avatars falls back to built-in list when upstream fails, and rejects bad origins", async () => {
+  const { fetchImpl } = mockSignSpeakFetch({ pollStates: ["avatars_fail"] });
+  const worker = createWorkerHandler({ fetchImpl, quotaStore: createQuotaStore() });
+  const res = await worker.fetch(
+    new Request("https://proxy.example.workers.dev/api/avatars", { headers: { Origin: ALLOWED_ORIGIN } }),
+    baseEnv(),
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.source, "builtin_fallback");
+  assert.equal(body.data.length, 5);
+
+  const bad = await worker.fetch(
+    new Request("https://proxy.example.workers.dev/api/avatars", { headers: { Origin: "https://evil.example.com" } }),
+    baseEnv(),
+  );
+  assert.equal(bad.status, 403);
+});
+
+test("POST /api/generate passes the selected avatar through and rejects unknown avatars", async () => {
+  const { fetchImpl, calls } = mockSignSpeakFetch();
+  const worker = createWorkerHandler({ fetchImpl, sleepImpl: async () => {}, quotaStore: createQuotaStore() });
+
+  const ok = await worker.fetch(
+    new Request("https://proxy.example.workers.dev/api/generate", {
+      method: "POST",
+      headers: { Origin: ALLOWED_ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "Hello, nice to meet you.", avatar: "v2-subject-2", mode: "async" }),
+    }),
+    baseEnv(),
+  );
+  assert.equal(ok.status, 202);
+  const createCall = calls.find((c) => c.url.endsWith("/sign/generations") && c.method === "POST");
+  assert.equal(JSON.parse(createCall.body).avatar, "v2-subject-2");
+  assert.equal((await ok.json()).avatar, "v2-subject-2");
+
+  const bad = await worker.fetch(
+    new Request("https://proxy.example.workers.dev/api/generate", {
+      method: "POST",
+      headers: { Origin: ALLOWED_ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "Book", avatar: "../../etc/passwd" }),
+    }),
+    baseEnv(),
+  );
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).error.code, "invalid_avatar");
+  assert.equal(calls.filter((c) => c.url.endsWith("/sign/generations")).length, 1, "invalid avatar must not reach Sign-Speak");
 });

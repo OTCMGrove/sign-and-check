@@ -112,6 +112,21 @@
             </div>
             <button type="button" id="btn-close-reference" class="btn btn-ghost btn-sm" aria-label="Hide reference sign">Hide</button>
           </div>
+          <div class="avatar-picker-row">
+            <label for="select-signer-avatar" class="avatar-picker-label">Signer Avatar</label>
+            <select id="select-signer-avatar" class="avatar-select" aria-describedby="avatar-picker-help">
+              <option value="default-female" selected>Female signer (default)</option>
+              <option value="default-male">Male signer</option>
+              <option value="v2-subject-1">Signer A (v2)</option>
+              <option value="v2-subject-2">Signer B (v2)</option>
+              <option value="v2-subject-3">Signer C (v2)</option>
+            </select>
+            <button type="button" id="btn-generate-signer" class="btn btn-secondary btn-sm">
+              Generate with Selected Signer
+            </button>
+          </div>
+          <p id="avatar-picker-help" class="avatar-picker-help">Choose which Sign-Speak signer demonstrates the reference. Your choice is remembered in this browser.</p>
+          <p id="avatar-picker-note" class="avatar-picker-note" aria-live="polite" hidden></p>
           <div id="reference-video-wrap" class="reference-video-wrap" hidden>
             <video id="reference-video" controls loop playsinline muted aria-label="Sign-Speak reference signing avatar video"></video>
           </div>
