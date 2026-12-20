@@ -73,6 +73,37 @@ export async function uploadMediaFile({ bytes, filename, contentType }, config, 
 }
 
 /**
+ * Step 1b: Wait until an uploaded file is 'ready' (GET /v1/files/{file_id}).
+ * Sign-Speak returns uploads as 'processing' and answers 409 file_not_ready if used too early.
+ */
+export async function waitForFileReady(file, config, fetchImpl = fetch, sleepImpl = defaultSleep) {
+  let latest = file;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if (!latest?.status || latest.status === "ready") return latest;
+    if (latest.status === "rejected" || latest.status === "failed") {
+      throw new SignSpeakError("Sign-Speak could not read this video file. Please try another clip.", {
+        status: 422,
+        code: "file_rejected",
+      });
+    }
+    await sleepImpl(Math.min(1500, config.pollIntervalMs || 1000));
+    const res = await fetchImpl(`${config.baseUrl}/files/${encodeURIComponent(file.id)}`, {
+      method: "GET",
+      headers: authHeaders(config.apiKey),
+    });
+    latest = await parseUpstreamJson(res, config.apiKey);
+    if (!res.ok) throw buildUpstreamError(res, latest, config.apiKey);
+  }
+  if (latest?.status && latest.status !== "ready") {
+    throw new SignSpeakError("The video is still being prepared. Please try again in a few seconds.", {
+      status: 503,
+      code: "file_not_ready",
+    });
+  }
+  return latest;
+}
+
+/**
  * Step 2: Start async translation via POST /v1/sign/translations.
  */
 export async function createTranslationJob({ fileId, model, hint, responseFormat = "json" }, config, fetchImpl = fetch) {

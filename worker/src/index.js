@@ -32,6 +32,7 @@ import {
   pollGenerationUntilDone,
   pollTranslationUntilDone,
   uploadMediaFile,
+  waitForFileReady,
 } from "./signspeak.js";
 
 const ALLOWED_SLR_MODELS = new Set([
@@ -83,6 +84,7 @@ export function createWorkerHandler({ fetchImpl = fetch, sleepImpl, quotaStore }
         const budget = await store.getGlobalBudgetStatus(config.globalDailySecondsBudget);
         return jsonResponse(
           {
+            ok: true,
             status: "ok",
             service: "iris5-sign-and-check-proxy",
             configured: Boolean(config.apiKey),
@@ -297,7 +299,8 @@ async function handleTranslate(request, config, store, cors, fetchImpl, sleepImp
   const quotaError = await enforceQuotas(request, config, store, estimatedSeconds, cors);
   if (quotaError) return quotaError;
 
-  const uploaded = await uploadMediaFile({ bytes, filename, contentType: clipMime }, config, fetchImpl);
+  const uploadedRaw = await uploadMediaFile({ bytes, filename, contentType: clipMime }, config, fetchImpl);
+  const uploaded = await waitForFileReady(uploadedRaw, config, fetchImpl, sleepImpl);
   const job = await createTranslationJob({ fileId: uploaded.id, model, hint, responseFormat: "json" }, config, fetchImpl);
 
   if (!waitForResult || job.status === "completed") {

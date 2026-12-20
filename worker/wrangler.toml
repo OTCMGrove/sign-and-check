@@ -1,10 +1,11 @@
-name = "iris5-sign-and-check-proxy"
+name = "sign-and-check-api"
+account_id = "92023eb8f8931cc3ca17c9a7773cd675"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
 [vars]
 # Comma-separated list of allowed browser origins (lock to your GitHub Pages origin in production)
-ALLOWED_ORIGINS = "https://otcmgrove.github.io,http://localhost:8080,http://127.0.0.1:8080"
+ALLOWED_ORIGINS = "https://otcmgrove.github.io"
 SIGNSPEAK_BASE_URL = "https://api.sign-speak.com/v1"
 DEFAULT_SLR_MODEL = "iris.5.glance"
 DEFAULT_SLG_MODEL = "slg.3.sm"

@@ -84,3 +84,8 @@ Live demo on GitHub Pages: `https://otcmgrove.github.io/sign-and-check/` (publis
 - **Consent & Privacy:** Camera access is never requested automatically; learners must explicitly confirm consent before enabling video-only capture (audio is never recorded) or uploading a video. Progress and streaks are stored strictly in browser `localStorage`.
 - **Sample Video Attribution:** *"ASL BOOK"* by **Richard Goodrow**, sourced from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv) and licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0). Converted from OGV to MP4 with audio removed.
 - **Honest Feedback Framing:** Sign & Check measures whether Sign-Speak IRIS 5 understood your signing as the target English phrase — it never claims to grade handshape or regional ASL variation.
+
+## Live Deployment
+
+- Frontend: https://otcmgrove.github.io/sign-and-check/ (Live Mode by default; Demo Mode available via the status button in the header)
+- Worker proxy: https://sign-and-check-api.otcmgrove.workers.dev (`ALLOWED_ORIGINS` locked to `https://otcmgrove.github.io`; `SIGNSPEAK_API_KEY` stored only as an encrypted Worker secret)
