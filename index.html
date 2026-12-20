@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign &amp; Check — Accessible ASL Practice Studio (IRIS 5)</title>
+  <meta name="description" content="Practice natural-pace ASL phrases with honest, privacy-first feedback powered by Sign-Speak IRIS 5. No account or sound required.">
+  <link rel="stylesheet" href="./styles/main.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to practice studio</a>
+
+  <header class="site-header" role="banner">
+    <div class="container header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <rect width="32" height="32" rx="8" fill="currentColor" opacity="0.12"/>
+            <path d="M9 16.5L13.5 21L23 11.5" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="23.5" cy="21.5" r="2.25" fill="currentColor"/>
+          </svg>
+        </span>
+        <div>
+          <h1 class="brand-title">Sign &amp; Check</h1>
+          <p class="brand-sub">Accessible ASL Practice Studio &middot; Sign-Speak IRIS 5</p>
+        </div>
+      </div>
+
+      <nav class="a11y-toolbar" aria-label="Display and proxy controls">
+        <button type="button" id="btn-high-contrast" class="tool-btn" aria-pressed="false">
+          High Contrast
+        </button>
+        <button type="button" id="btn-large-text" class="tool-btn" aria-pressed="false">
+          Large Text
+        </button>
+        <button type="button" id="btn-proxy-settings" class="tool-btn" aria-haspopup="dialog">
+          <span class="status-dot" id="proxy-status-dot" aria-hidden="true"></span>
+          <span id="proxy-status-label">Demo Mode</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-layout" tabindex="-1">
+    <!-- Hero / Quick-Start Strip -->
+    <section class="intro-band" aria-labelledby="intro-heading">
+      <div class="intro-copy">
+        <h2 id="intro-heading">Practice natural ASL with honest, visual feedback</h2>
+        <p>
+          Pick a guided phrase, sign at a comfortable conversational pace, and see how Sign-Speak IRIS 5 understands it.
+          Zero sound required. Your progress stays privately in your browser.
+        </p>
+      </div>
+      <div class="intro-actions">
+        <button type="button" id="btn-instant-sample" class="btn btn-primary btn-lg">
+          Try Sample Clip (No Camera Needed)
+        </button>
+        <div class="progress-pills" aria-label="Local practice progress">
+          <div class="pill">
+            <span class="pill-value" id="stat-mastered">0 / 16</span>
+            <span class="pill-label">Mastered</span>
+          </div>
+          <div class="pill">
+            <span class="pill-value" id="stat-streak">0</span>
+            <span class="pill-label">Day Streak</span>
+          </div>
+          <div class="pill">
+            <span class="pill-value" id="stat-attempts">0</span>
+            <span class="pill-label">Attempts</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 2-Column Studio -->
+    <div class="workspace-grid">
+      <!-- Left: Guided Practice Decks -->
+      <section class="card deck-panel" aria-labelledby="decks-heading">
+        <div class="panel-header">
+          <h2 id="decks-heading">Guided Practice Decks</h2>
+          <p class="panel-hint">Choose a topic, then select any phrase to practice.</p>
+        </div>
+
+        <div id="deck-tabs" class="deck-tabs" role="tablist" aria-label="Practice topics"></div>
+
+        <p id="deck-description" class="deck-description"></p>
+
+        <ul id="phrase-list" class="phrase-list" aria-label="Phrases in selected deck"></ul>
+      </section>
+
+      <!-- Right: Practice Studio -->
+      <section class="card studio-panel" aria-labelledby="studio-heading">
+        <div class="studio-top">
+          <div>
+            <span class="eyebrow" id="active-deck-badge">Family &amp; Reading</span>
+            <h2 id="studio-heading" class="target-phrase">Every day, my daughter and I read a book together.</h2>
+          </div>
+          <div class="studio-top-meta">
+            <span class="difficulty-badge" id="active-difficulty">Sentence</span>
+            <button type="button" id="btn-watch-reference" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="reference-drawer">
+              Watch Reference Sign
+            </button>
+          </div>
+        </div>
+
+        <!-- Reference Sign Avatar Drawer (Sign-Speak SLG 3.0) -->
+        <section id="reference-drawer" class="reference-drawer" aria-labelledby="reference-heading" hidden>
+          <div class="reference-header">
+            <div>
+              <h3 id="reference-heading">Sign-Speak Reference Avatar</h3>
+              <p id="reference-meta" class="reference-meta"></p>
+            </div>
+            <button type="button" id="btn-close-reference" class="btn btn-ghost btn-sm" aria-label="Hide reference sign">Hide</button>
+          </div>
+          <div id="reference-video-wrap" class="reference-video-wrap" hidden>
+            <video id="reference-video" controls loop playsinline muted aria-label="Sign-Speak reference signing avatar video"></video>
+          </div>
+          <div id="reference-demo-note" class="reference-demo-note" hidden>
+            <p>Live avatar generation for any phrase runs through your Cloudflare Worker proxy (<code>POST /api/generate</code>). In Demo Mode, you can watch our verified Sign-Speak <code>slg.3.sm</code> avatar clip right now:</p>
+            <button type="button" id="btn-jump-cached-avatar" class="btn btn-secondary btn-sm">
+              Watch &ldquo;Hello, nice to meet you.&rdquo; Avatar
+            </button>
+          </div>
+        </section>
+
+        <div class="tips-grid" aria-label="Practice guidance">
+          <div class="tip-box">
+            <strong>Natural Pace</strong>
+            <p id="tip-pace"></p>
+          </div>
+          <div class="tip-box">
+            <strong>Camera Framing</strong>
+            <p id="tip-framing"></p>
+          </div>
+        </div>
+
+        <!-- Mode Switcher -->
+        <div class="mode-bar" role="group" aria-label="Practice input mode">
+          <button type="button" class="mode-btn active" data-mode="sample" aria-pressed="true">
+            Sample Clip (Instant)
+          </button>
+          <button type="button" class="mode-btn" data-mode="webcam" aria-pressed="false">
+            Webcam Record
+          </button>
+          <button type="button" class="mode-btn" data-mode="upload" aria-pressed="false">
+            Upload Video
+          </button>
+        </div>
+
+        <!-- Mode 1: Verified Sample Clip -->
+        <div id="panel-sample" class="mode-panel">
+          <div class="video-stage">
+            <video id="sample-video" controls playsinline muted preload="metadata" aria-label="Sample ASL video: ASL BOOK by Richard Goodrow">
+              <source src="./assets/clips/asl_book_ccby3.mp4" type="video/mp4">
+              Your browser does not support HTML5 video.
+            </video>
+          </div>
+          <div class="attribution-box">
+            <p>
+              <strong>Sample Clip Attribution:</strong>
+              &ldquo;ASL BOOK&rdquo; by Richard Goodrow
+              (<a href="https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>,
+              <a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).
+              Audio removed; publicly shared with signer consent under CC BY 3.0.
+            </p>
+          </div>
+          <div class="studio-actions">
+            <button type="button" id="btn-run-sample" class="btn btn-primary">
+              Check Sample Clip with IRIS 5
+            </button>
+            <span class="action-note">Uses verified Sign-Speak <code>iris.5.glance</code> output &middot; Instant &amp; $0</span>
+          </div>
+        </div>
+
+        <!-- Mode 2: Webcam Record -->
+        <div id="panel-webcam" class="mode-panel" hidden>
+          <div id="webcam-consent-card" class="consent-card">
+            <h3>Privacy &amp; Consent Before Enabling Camera</h3>
+            <ul>
+              <li>Video is recorded <strong>only</strong> while you press Start Recording (up to 12 seconds).</li>
+              <li><strong>Audio is never recorded</strong> (visual-only ASL capture).</li>
+              <li>When you click &ldquo;Check My Signing,&rdquo; your clip is sent through our secure proxy to Sign-Speak&rsquo;s API solely for translation and is not stored permanently by Sign &amp; Check.</li>
+            </ul>
+            <label class="checkbox-row">
+              <input type="checkbox" id="webcam-consent-check">
+              <span>I consent to recording my own signing clip and sending it for ASL translation.</span>
+            </label>
+            <button type="button" id="btn-enable-camera" class="btn btn-primary" disabled>
+              Enable Camera (Video Only)
+            </button>
+          </div>
+
+          <div id="webcam-stage-wrap" hidden>
+            <div class="video-stage webcam-stage">
+              <video id="webcam-preview" autoplay playsinline muted aria-label="Live camera preview"></video>
+              <video id="recorded-preview" controls playsinline muted hidden aria-label="Recorded ASL clip preview"></video>
+              <div id="countdown-overlay" class="countdown-overlay" hidden aria-live="assertive"></div>
+              <div id="rec-badge" class="rec-badge" hidden aria-live="polite">
+                <span class="rec-dot" aria-hidden="true"></span>
+                <span>Recording <strong id="rec-timer">0.0s</strong> / 12.0s</span>
+              </div>
+            </div>
+            <div class="studio-actions">
+              <button type="button" id="btn-start-record" class="btn btn-primary">Start 3-2-1 Recording</button>
+              <button type="button" id="btn-stop-record" class="btn btn-danger" hidden>Stop Recording</button>
+              <button type="button" id="btn-submit-recording" class="btn btn-primary" hidden>Check My Signing</button>
+              <button type="button" id="btn-retake-recording" class="btn btn-secondary" hidden>Record Again</button>
+              <button type="button" id="btn-disable-camera" class="btn btn-ghost">Turn Off Camera</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode 3: Video Upload -->
+        <div id="panel-upload" class="mode-panel" hidden>
+          <div class="upload-box">
+            <label for="video-file-input" class="upload-label">
+              <strong>Choose an ASL video clip</strong>
+              <span>MP4, WebM, MOV, or OGV &middot; Up to 5 MB &middot; 15 seconds max</span>
+            </label>
+            <input type="file" id="video-file-input" accept="video/mp4,video/webm,video/quicktime,video/ogg">
+            <p id="upload-file-meta" class="upload-meta" aria-live="polite"></p>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="upload-consent-check">
+            <span>I confirm everyone appearing in this video consented to sharing it for ASL translation.</span>
+          </label>
+          <div class="studio-actions">
+            <button type="button" id="btn-submit-upload" class="btn btn-primary" disabled>
+              Upload &amp; Check Signing
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Status Banner -->
+        <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+        <!-- Feedback Results Card -->
+        <section id="feedback-section" class="feedback-card" aria-labelledby="feedback-heading" aria-live="polite" hidden>
+          <div class="feedback-header">
+            <div>
+              <span id="feedback-badge" class="outcome-badge">Understood as your target</span>
+              <h3 id="feedback-heading">Sign-Speak IRIS 5 Result</h3>
+            </div>
+            <div class="confidence-box" aria-label="Recognition confidence">
+              <span class="confidence-label">Confidence</span>
+              <strong id="feedback-confidence" class="confidence-value">97.9%</strong>
+            </div>
+          </div>
+
+          <div class="confidence-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="confidence-bar-wrap">
+            <div id="confidence-bar-fill" class="confidence-fill"></div>
+          </div>
+
+          <p id="feedback-summary" class="feedback-summary"></p>
+
+          <div class="replay-grid">
+            <div class="replay-video-box" id="replay-video-box" hidden>
+              <div class="replay-box-header">
+                <h4 id="replay-video-title">Side-by-Side Clip Replay</h4>
+                <span class="replay-hint">Loop &amp; compare</span>
+              </div>
+              <div class="replay-stage">
+                <video id="replay-video" controls loop playsinline muted aria-label="Side-by-side learner clip replay"></video>
+              </div>
+            </div>
+
+            <div class="replay-analysis-col">
+              <div class="result-block">
+                <h4>What IRIS 5 Recognized</h4>
+                <blockquote id="feedback-recognized" class="recognized-quote"></blockquote>
+                <p class="model-meta" id="feedback-model-meta"></p>
+              </div>
+              <div class="result-block">
+                <h4>Word-by-Word Comparison</h4>
+                <div id="feedback-word-chips" class="word-chips" aria-label="Target phrase word comparison"></div>
+                <p id="feedback-extra-words" class="extra-words" hidden></p>
+              </div>
+              <div id="segments-wrap" class="segments-wrap" hidden>
+                <h4>Timed Caption Segments</h4>
+                <ol id="segments-list" class="segments-list"></ol>
+              </div>
+            </div>
+          </div>
+
+          <p class="honest-note">
+            <strong>Honest feedback note:</strong> Sign &amp; Check evaluates whether Sign-Speak IRIS 5 understood your signing as the target English meaning. It does not judge handshape, regional signs, or Deaf dialect variation.
+          </p>
+
+          <div class="studio-actions">
+            <button type="button" id="btn-next-phrase" class="btn btn-secondary">Next Phrase &rarr;</button>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer" role="contentinfo">
+    <div class="container footer-inner">
+      <p>
+        <strong>Sign &amp; Check</strong> &middot; Built by Perpetual Grove Software Engineering &amp; Research for the Sign-Speak IRIS 5 Hackathon.
+      </p>
+      <p class="footer-meta">
+        Privacy-first: progress is saved only in your browser&rsquo;s local storage; no account required; zero audio recorded.
+        Sample video &ldquo;ASL BOOK&rdquo; by Richard Goodrow (<a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).
+      </p>
+    </div>
+  </footer>
+
+  <!-- Proxy Settings Modal -->
+  <div id="proxy-modal-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="proxy-modal-title">
+      <div class="modal-header">
+        <h2 id="proxy-modal-title">Cloudflare Worker Proxy Settings</h2>
+        <button type="button" id="btn-close-modal" class="btn btn-ghost" aria-label="Close settings">Close</button>
+      </div>
+      <p class="modal-copy">
+        Connect your deployed Cloudflare Worker URL to enable live webcam and video upload checks. Your Sign-Speak API key stays securely on the Worker and never touches the browser.
+      </p>
+      <div class="field-group">
+        <label for="input-proxy-url">Worker Proxy Base URL</label>
+        <input type="url" id="input-proxy-url" placeholder="https://iris5-sign-and-check-proxy.your-subdomain.workers.dev" autocomplete="off">
+      </div>
+      <div class="field-group">
+        <label for="input-judge-code">Optional Judge Access Code</label>
+        <input type="text" id="input-judge-code" placeholder="Leave blank if not required" autocomplete="off">
+      </div>
+      <p id="proxy-test-result" class="modal-status" aria-live="polite"></p>
+      <div class="modal-actions">
+        <button type="button" id="btn-test-proxy" class="btn btn-secondary">Test Connection</button>
+        <button type="button" id="btn-save-proxy" class="btn btn-primary">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
