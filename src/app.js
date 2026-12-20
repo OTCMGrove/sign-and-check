@@ -1,6 +1,6 @@
 import { PRACTICE_DECKS, SAMPLE_CLIP_FIXTURE, CACHED_AVATAR_REFS, findPhrase } from "./decks.js";
 import { evaluateAttempt } from "./matcher.js";
-import { loadState, saveState, recordPracticeAttempt, setPreferredAvatar, getStoredAvatar } from "./storage.js";
+import { loadState, saveState, recordPracticeAttempt, setPreferredAvatar, getStoredAvatar, DEMO_MODE_SENTINEL } from "./storage.js";
 import { SIGNER_AVATARS, avatarLabel, resolveReferenceAction } from "./avatars.js";
 import { checkProxyHealth, translateClipViaProxy, generateReferenceSignViaProxy } from "./api.js";
 
@@ -108,6 +108,7 @@ const el = {
   proxyTestResult: document.getElementById("proxy-test-result"),
   btnTestProxy: document.getElementById("btn-test-proxy"),
   btnSaveProxy: document.getElementById("btn-save-proxy"),
+  btnUseDemo: document.getElementById("btn-use-demo"),
 };
 
 function applyPreferences() {
@@ -718,10 +719,19 @@ el.btnTestProxy.addEventListener("click", async () => {
   }
 });
 
+el.btnUseDemo.addEventListener("click", async () => {
+  appState.proxyUrl = "";
+  saveState({ ...appState, proxyUrl: DEMO_MODE_SENTINEL });
+  await refreshProxyBadge();
+  closeProxyModal();
+});
+
 el.btnSaveProxy.addEventListener("click", async () => {
-  appState.proxyUrl = el.inputProxyUrl.value.trim();
+  const entered = el.inputProxyUrl.value.trim();
+  appState.proxyUrl = entered;
   judgeCodeSession = el.inputJudgeCode.value.trim();
-  saveState(appState);
+  // Persist an explicit Demo Mode choice so a reload does not switch back to the live Worker.
+  saveState({ ...appState, proxyUrl: entered || DEMO_MODE_SENTINEL });
   await refreshProxyBadge();
   closeProxyModal();
 });

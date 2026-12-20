@@ -5,6 +5,10 @@
 
 const STORAGE_KEY = "iris5_sign_and_check_v1";
 
+/** Live Sign & Check Cloudflare Worker proxy (PG-SER account). Public URL only — never an API key. */
+export const DEFAULT_PROXY_URL = "https://sign-and-check-api.otcmgrove.workers.dev";
+export const DEMO_MODE_SENTINEL = "demo";
+
 function defaultState() {
   return {
     masteredIds: [],
@@ -16,7 +20,7 @@ function defaultState() {
       largeText: false,
       avatar: "default-female",
     },
-    proxyUrl: "",
+    proxyUrl: DEFAULT_PROXY_URL,
   };
 }
 
@@ -33,6 +37,8 @@ export function loadState() {
         ...(parsed.preferences || {}),
       },
       masteredIds: Array.isArray(parsed.masteredIds) ? parsed.masteredIds : [],
+      // Visitors who explicitly chose Demo Mode keep it; everyone else defaults to the live Worker.
+      proxyUrl: parsed.proxyUrl === DEMO_MODE_SENTINEL ? "" : (typeof parsed.proxyUrl === "string" && parsed.proxyUrl.trim() ? parsed.proxyUrl.trim() : DEFAULT_PROXY_URL),
     };
   } catch {
     return defaultState();
