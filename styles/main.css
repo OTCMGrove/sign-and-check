@@ -1144,3 +1144,50 @@ html.high-contrast .status-banner.error {
     grid-template-columns: 1fr;
   }
 }
+
+/* Avatar Picker */
+.avatar-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+
+.avatar-picker-label {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.avatar-select {
+  min-width: 200px;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-family: inherit;
+}
+
+.avatar-picker-help {
+  margin: 0 0 0.7rem;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.avatar-picker-note {
+  margin: 0 0 0.7rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+  border-left: 4px solid var(--accent);
+  background: var(--accent-soft);
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+/* Ensure the hidden attribute always wins over component display rules */
+[hidden] {
+  display: none !important;
+}

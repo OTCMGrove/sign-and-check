@@ -1,6 +1,7 @@
 import { PRACTICE_DECKS, SAMPLE_CLIP_FIXTURE, CACHED_AVATAR_REFS, findPhrase } from "./decks.js";
 import { evaluateAttempt } from "./matcher.js";
-import { loadState, saveState, recordPracticeAttempt } from "./storage.js";
+import { loadState, saveState, recordPracticeAttempt, setPreferredAvatar, getStoredAvatar } from "./storage.js";
+import { SIGNER_AVATARS, avatarLabel, resolveReferenceAction } from "./avatars.js";
 import { checkProxyHealth, translateClipViaProxy, generateReferenceSignViaProxy } from "./api.js";
 
 const MAX_RECORD_SECONDS = 12;
@@ -46,6 +47,9 @@ const el = {
   btnCloseReference: document.getElementById("btn-close-reference"),
   referenceVideoWrap: document.getElementById("reference-video-wrap"),
   referenceVideo: document.getElementById("reference-video"),
+  selectSignerAvatar: document.getElementById("select-signer-avatar"),
+  btnGenerateSigner: document.getElementById("btn-generate-signer"),
+  avatarPickerNote: document.getElementById("avatar-picker-note"),
   referenceDemoNote: document.getElementById("reference-demo-note"),
   btnJumpCachedAvatar: document.getElementById("btn-jump-cached-avatar"),
   replayVideoBox: document.getElementById("replay-video-box"),
@@ -233,48 +237,81 @@ function renderActivePhrase() {
   closeReferenceDrawer();
 }
 
-async function openReferenceSign() {
+function showAvatarNote(message) {
+  el.avatarPickerNote.textContent = message;
+  el.avatarPickerNote.hidden = !message;
+}
+
+function syncAvatarPicker() {
+  const current = getStoredAvatar(appState);
+  if (el.selectSignerAvatar.value !== current) el.selectSignerAvatar.value = current;
+}
+
+async function openReferenceSign({ forceGenerate = false } = {}) {
   const { phrase } = findPhrase(activeDeckId, activePhraseId);
+  const avatar = getStoredAvatar(appState);
+  syncAvatarPicker();
   el.referenceDrawer.hidden = false;
   el.btnWatchReference.setAttribute("aria-expanded", "true");
   el.referenceVideoWrap.hidden = true;
   el.referenceDemoNote.hidden = true;
+  showAvatarNote("");
+  try { el.referenceVideo.pause(); } catch {}
 
-  const cachedStatic = CACHED_AVATAR_REFS[phrase.id];
-  if (cachedStatic) {
-    el.referenceMeta.textContent = `Verified Sign-Speak SLG Avatar · Model: ${cachedStatic.model} · 720p · ${cachedStatic.durationSec}s`;
+  const action = forceGenerate && appState.proxyUrl
+    ? "generate"
+    : resolveReferenceAction({
+        phraseId: phrase.id,
+        avatar,
+        cachedRefs: CACHED_AVATAR_REFS,
+        sessionCache: sessionAvatarCache,
+        proxyUrl: appState.proxyUrl,
+      });
+  const cacheKey = `${phrase.id}:${avatar}`;
+
+  if (action === "cached") {
+    const cachedStatic = CACHED_AVATAR_REFS[phrase.id];
+    el.referenceMeta.textContent = `Verified Sign-Speak SLG Avatar · ${avatarLabel(avatar)} · Model: ${cachedStatic.model} · 720p · ${cachedStatic.durationSec}s`;
     el.referenceVideo.src = cachedStatic.videoUrl;
     el.referenceVideoWrap.hidden = false;
     el.referenceVideo.play().catch(() => {});
     return;
   }
 
-  if (sessionAvatarCache.has(phrase.id)) {
-    const cachedLive = sessionAvatarCache.get(phrase.id);
-    el.referenceMeta.textContent = `Generated via Sign-Speak SLG · Model: ${cachedLive.model}`;
+  if (action === "session") {
+    const cachedLive = sessionAvatarCache.get(cacheKey);
+    el.referenceMeta.textContent = `Generated via Sign-Speak SLG · ${avatarLabel(avatar)} · Model: ${cachedLive.model}`;
     el.referenceVideo.src = cachedLive.url;
     el.referenceVideoWrap.hidden = false;
     el.referenceVideo.play().catch(() => {});
     return;
   }
 
-  if (!appState.proxyUrl) {
-    el.referenceMeta.textContent = "Demo Mode — connect your Cloudflare Worker proxy to generate any phrase live.";
+  if (action === "demo_note") {
+    const cachedForPhrase = CACHED_AVATAR_REFS[phrase.id];
+    if (avatar !== "default-female") {
+      el.referenceMeta.textContent = `Demo Mode · ${avatarLabel(avatar)} selected`;
+      showAvatarNote(
+        `${avatarLabel(avatar)} needs the live proxy. Live avatar generation for all 5 Sign-Speak signers activates automatically once the Cloudflare Worker proxy is connected. For now, choose "Female signer (default)" to watch our verified cached clip of "Hello, nice to meet you."`,
+      );
+    } else {
+      el.referenceMeta.textContent = "Demo Mode — connect the Cloudflare Worker proxy to generate any phrase live.";
+    }
     el.referenceDemoNote.hidden = false;
     return;
   }
 
-  el.referenceMeta.textContent = "Generating Sign-Speak reference avatar video… (usually 3–8 seconds)";
+  el.referenceMeta.textContent = `Generating reference with ${avatarLabel(avatar)}… (usually 3–8 seconds)`;
   try {
     const gen = await generateReferenceSignViaProxy({
       baseUrl: appState.proxyUrl,
       text: phrase.target,
-      avatar: "default-female",
+      avatar,
       judgeCode: judgeCodeSession,
     });
     if (gen?.output?.url) {
-      sessionAvatarCache.set(phrase.id, { url: gen.output.url, model: gen.model || "slg.3.sm" });
-      el.referenceMeta.textContent = `Generated live via Sign-Speak · Model: ${gen.model || "slg.3.sm"}`;
+      sessionAvatarCache.set(cacheKey, { url: gen.output.url, model: gen.model || "slg.3.sm" });
+      el.referenceMeta.textContent = `Generated live via Sign-Speak · ${avatarLabel(gen.avatar || avatar)} · Model: ${gen.model || "slg.3.sm"}`;
       el.referenceVideo.src = gen.output.url;
       el.referenceVideoWrap.hidden = false;
       el.referenceVideo.play().catch(() => {});
@@ -596,6 +633,7 @@ el.btnWatchReference.addEventListener("click", () => {
 });
 el.btnCloseReference.addEventListener("click", closeReferenceDrawer);
 el.btnJumpCachedAvatar.addEventListener("click", () => {
+  appState = setPreferredAvatar(appState, "default-female");
   activeDeckId = "everyday-greetings";
   activePhraseId = "greet-hello-meet";
   renderDeckTabs();
@@ -688,7 +726,24 @@ el.btnSaveProxy.addEventListener("click", async () => {
   closeProxyModal();
 });
 
+el.selectSignerAvatar.addEventListener("change", () => {
+  appState = setPreferredAvatar(appState, el.selectSignerAvatar.value);
+  if (!el.referenceDrawer.hidden) openReferenceSign();
+});
+el.btnGenerateSigner.addEventListener("click", () => {
+  appState = setPreferredAvatar(appState, el.selectSignerAvatar.value);
+  openReferenceSign({ forceGenerate: true });
+});
+
 // Initialize
+el.selectSignerAvatar.innerHTML = "";
+SIGNER_AVATARS.forEach((av) => {
+  const opt = document.createElement("option");
+  opt.value = av.id;
+  opt.textContent = av.label;
+  el.selectSignerAvatar.appendChild(opt);
+});
+syncAvatarPicker();
 applyPreferences();
 renderStats();
 renderDeckTabs();
