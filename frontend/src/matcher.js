@@ -1,0 +1,180 @@
+/**
+ * Normalized ASL -> English comparison engine for Sign & Check.
+ *
+ * Honest framing: Sign-Speak returns recognized English text + a confidence score,
+ * not handshape or movement diagnostics. We compare meaning fairly using normalization,
+ * accepted variants, simple synonyms, and word-level overlap.
+ */
+
+export const LOW_CONFIDENCE_THRESHOLD = 0.6;
+
+const NUMBER_WORDS = new Map([
+  ["0", "zero"],
+  ["1", "one"],
+  ["2", "two"],
+  ["3", "three"],
+  ["4", "four"],
+  ["5", "five"],
+  ["6", "six"],
+  ["7", "seven"],
+  ["8", "eight"],
+  ["9", "nine"],
+  ["10", "ten"],
+]);
+
+const CANONICAL_SYNONYMS = new Map([
+  ["hi", "hello"],
+  ["hey", "hello"],
+  ["thanks", "thank"],
+  ["books", "book"],
+  ["ok", "okay"],
+  ["restroom", "bathroom"],
+  ["im", "i am"],
+  ["lets", "let us"],
+  ["dont", "do not"],
+  ["cant", "cannot"],
+  ["youre", "you are"],
+  ["everyday", "every day"],
+]);
+
+const FILLER_WORDS = new Set(["a", "an", "the"]);
+
+/**
+ * Normalizes an English string into comparable lowercase words.
+ */
+export function normalizeText(text) {
+  if (!text || typeof text !== "string") return "";
+  let cleaned = text
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) return "";
+
+  const tokens = cleaned
+    .split(" ")
+    .flatMap((tok) => {
+      const numMapped = NUMBER_WORDS.get(tok) || tok;
+      const synMapped = CANONICAL_SYNONYMS.get(numMapped) || numMapped;
+      return synMapped.split(" ");
+    })
+    .filter(Boolean);
+
+  return tokens.join(" ");
+}
+
+export function tokenize(text) {
+  const norm = normalizeText(text);
+  return norm ? norm.split(" ") : [];
+}
+
+/**
+ * Computes word-level comparison between target phrase and recognized text.
+ */
+export function compareWords(targetText, recognizedText) {
+  const targetTokens = tokenize(targetText);
+  const recognizedTokens = tokenize(recognizedText);
+  const recBag = new Map();
+  for (const t of recognizedTokens) {
+    recBag.set(t, (recBag.get(t) || 0) + 1);
+  }
+
+  const targetDiff = targetTokens.map((word) => {
+    const count = recBag.get(word) || 0;
+    if (count > 0) {
+      recBag.set(word, count - 1);
+      return { word, status: "matched" };
+    }
+    return { word, status: FILLER_WORDS.has(word) ? "optional" : "missed" };
+  });
+
+  const targetSet = new Set(targetTokens);
+  const extraWords = recognizedTokens.filter((w) => !targetSet.has(w) && !FILLER_WORDS.has(w));
+
+  const contentTargets = targetDiff.filter((t) => !FILLER_WORDS.has(t.word));
+  const matchedContent = contentTargets.filter((t) => t.status === "matched").length;
+  const recall = contentTargets.length > 0 ? matchedContent / contentTargets.length : 0;
+
+  const contentRec = recognizedTokens.filter((w) => !FILLER_WORDS.has(w));
+  const matchedRec = contentRec.filter((w) => targetSet.has(w)).length;
+  const precision = contentRec.length > 0 ? matchedRec / contentRec.length : 0;
+
+  const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+
+  return {
+    targetDiff,
+    extraWords,
+    recall,
+    precision,
+    f1,
+  };
+}
+
+/**
+ * Evaluates a Sign-Speak translation against a target phrase and optional accepted variants.
+ * Returns one of 3 clear, honest outcomes:
+ *  - "matched": Recognized as your target
+ *  - "different": Recognized as something else
+ *  - "unclear": Couldn't read that clearly (low confidence or empty text)
+ */
+export function evaluateAttempt({ target, acceptedVariants = [], recognizedText = "", confidence = null }) {
+  const trimmed = String(recognizedText ?? "").trim();
+  const numericConf = typeof confidence === "number" && Number.isFinite(confidence) ? confidence : null;
+
+  if (!trimmed || (numericConf !== null && numericConf < LOW_CONFIDENCE_THRESHOLD)) {
+    return {
+      outcome: "unclear",
+      headline: "Couldn't read that clearly yet",
+      summary:
+        "Sign-Speak wasn't confident enough in this clip. Try brightening your front lighting, stepping slightly back so both hands stay in frame, and signing at a natural conversational pace.",
+      score: 0,
+      confidence: numericConf,
+      recognizedText: trimmed,
+      comparison: compareWords(target, trimmed),
+      matchedVariant: null,
+    };
+  }
+
+  const candidates = [target, ...acceptedVariants].filter(Boolean);
+  let best = null;
+  for (const candidate of candidates) {
+    const comp = compareWords(candidate, trimmed);
+    const exactNorm = normalizeText(candidate) === normalizeText(trimmed);
+    const score = exactNorm ? 1 : comp.f1;
+    if (!best || score > best.score) {
+      best = { candidate, comp, score, exactNorm };
+    }
+  }
+
+  // Primary visual diff is always shown against the main target phrase unless a variant matched cleanly
+  const primaryDiff = compareWords(target, trimmed);
+  const isMatch = best && (best.exactNorm || best.score >= 0.78 || (best.comp.recall >= 0.85 && best.comp.precision >= 0.65));
+
+  if (isMatch) {
+    return {
+      outcome: "matched",
+      headline: "Understood as your target",
+      summary:
+        "IRIS 5 recognized your signing with the same meaning as the target phrase. Great natural clarity!",
+      score: Math.round(best.score * 100),
+      confidence: numericConf,
+      recognizedText: trimmed,
+      comparison: primaryDiff,
+      matchedVariant: best.candidate,
+    };
+  }
+
+  return {
+    outcome: "different",
+    headline: "Recognized as something else",
+    summary:
+      "IRIS 5 read clear signing, but interpreted it differently than the target phrase. Compare the words below, adjust framing or pace, and try another natural take.",
+    score: Math.round((best?.score || 0) * 100),
+    confidence: numericConf,
+    recognizedText: trimmed,
+    comparison: primaryDiff,
+    matchedVariant: null,
+  };
+}

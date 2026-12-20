@@ -1,0 +1,25 @@
+name = "iris5-sign-and-check-proxy"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Comma-separated list of allowed browser origins (lock to your GitHub Pages origin in production)
+ALLOWED_ORIGINS = "https://otcmgrove.github.io,http://localhost:8080,http://127.0.0.1:8080"
+SIGNSPEAK_BASE_URL = "https://api.sign-speak.com/v1"
+DEFAULT_SLR_MODEL = "iris.5.glance"
+DEFAULT_SLG_MODEL = "slg.3.sm"
+MAX_UPLOAD_BYTES = "5242880"
+MAX_CLIP_SECONDS = "15"
+PER_VISITOR_DAILY_LIMIT = "20"
+GLOBAL_DAILY_SECONDS_BUDGET = "600"
+POLL_MAX_ATTEMPTS = "25"
+POLL_INTERVAL_MS = "1500"
+
+# Required secret (set via: wrangler secret put SIGNSPEAK_API_KEY)
+# NEVER put SIGNSPEAK_API_KEY in wrangler.toml or client code.
+
+# Optional shared judge code (set via: wrangler secret put JUDGE_ACCESS_CODE)
+# Optional Cloudflare KV namespace for multi-isolate rate limiting:
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT_KV"
+# id = "<your-kv-namespace-id>"

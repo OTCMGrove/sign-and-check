@@ -1,0 +1,12 @@
+{
+  "name": "iris5-sign-and-check-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Secure Cloudflare Worker proxy for Sign & Check (IRIS 5 Sign-Speak Hackathon)",
+  "scripts": {
+    "test": "node --test test/worker.test.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  }
+}

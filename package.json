@@ -1,0 +1,11 @@
+{
+  "name": "iris5-sign-and-check",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sign & Check — Accessible ASL Practice Studio for the Sign-Speak IRIS 5 Hackathon",
+  "scripts": {
+    "test": "node --test worker/test/worker.test.js test/frontend.test.js",
+    "serve:frontend": "python3 -m http.server 8080 --directory frontend"
+  }
+}
