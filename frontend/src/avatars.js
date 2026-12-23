@@ -11,11 +11,11 @@
 export const DEFAULT_AVATAR_ID = "default-female";
 
 export const SIGNER_AVATARS = [
-  { id: "default-female", label: "Female signer (default)", shortLabel: "Woman", upstreamName: "Default female signer" },
-  { id: "default-male", label: "Male signer", shortLabel: "Man", upstreamName: "Default male signer" },
-  { id: "v2-subject-1", label: "Signer A (v2)", shortLabel: "Signer A", upstreamName: "Subject 1 (v2, replaceable background)" },
-  { id: "v2-subject-2", label: "Signer B (v2)", shortLabel: "Signer B", upstreamName: "Subject 2 (v2, replaceable background)" },
-  { id: "v2-subject-3", label: "Signer C (v2)", shortLabel: "Signer C", upstreamName: "Subject 3 (v2, replaceable background)" },
+  { id: "default-female", label: "Signer A", shortLabel: "Signer A", upstreamName: "Default female signer" },
+  { id: "default-male", label: "Signer B", shortLabel: "Signer B", upstreamName: "Default male signer" },
+  { id: "v2-subject-1", label: "Signer C", shortLabel: "Signer C", upstreamName: "Subject 1 (v2, replaceable background)" },
+  { id: "v2-subject-2", label: "Signer D", shortLabel: "Signer D", upstreamName: "Subject 2 (v2, replaceable background)" },
+  { id: "v2-subject-3", label: "Signer E", shortLabel: "Signer E", upstreamName: "Subject 3 (v2, replaceable background)" },
 ];
 
 export const VERIFIED_AVATAR_IDS = SIGNER_AVATARS.map((a) => a.id);

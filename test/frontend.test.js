@@ -98,7 +98,21 @@ test("SIGNER_AVATARS lists all 5 built-in Sign-Speak avatars with friendly label
   for (const x of SIGNER_AVATARS) assert.ok(x.label.length > 3);
   assert.equal(normalizeAvatarId("bogus"), "default-female");
   assert.equal(normalizeAvatarId("v2-subject-3"), "v2-subject-3");
-  assert.equal(avatarLabel("default-male"), "Male signer");
+  assert.equal(avatarLabel("default-male"), "Signer B");
+});
+
+test("every signer uses a consistent Signer A-E label with no Woman/Man wording", async () => {
+  const { avatarShortLabel } = await import("../frontend/src/avatars.js");
+  const { readFileSync } = await import("node:fs");
+  assert.deepEqual(SIGNER_AVATARS.map((x) => x.shortLabel), ["Signer A", "Signer B", "Signer C", "Signer D", "Signer E"]);
+  assert.deepEqual(SIGNER_AVATARS.map((x) => avatarShortLabel(x.id)), ["Signer A", "Signer B", "Signer C", "Signer D", "Signer E"]);
+  for (const x of SIGNER_AVATARS) {
+    assert.match(x.shortLabel, /^Signer [A-E]$/);
+    assert.ok(x.label.startsWith(x.shortLabel));
+    assert.doesNotMatch(x.label + " " + x.shortLabel, /\b(wo)?man\b|female|male/i);
+  }
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /\bWoman\b|\bMan\b/);
 });
 
 test("avatar preference is stored locally and invalid values fall back to default-female", () => {
