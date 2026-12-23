@@ -18,6 +18,8 @@ function defaultState() {
     preferences: {
       highContrast: false,
       largeText: false,
+      reducedMotion: false,
+      captions: false,
       avatar: "default-female",
     },
     proxyUrl: DEFAULT_PROXY_URL,

@@ -90,7 +90,7 @@ test("CACHED_AVATAR_REFS references valid deck phrase and local verified MP4", (
   assert.equal(phrase.target, ref.text);
 });
 
-import { SIGNER_AVATARS, normalizeAvatarId, avatarLabel, resolveReferenceAction, getPreferredAvatar } from "../frontend/src/avatars.js";
+import { SIGNER_AVATARS, normalizeAvatarId, avatarLabel, resolveReferenceAction, getPreferredAvatar, visibleAvatars, validateGeneration, resolveReferenceSource, cacheKey, VERIFIED_AVATAR_IDS, DEMO_HELLO_CLIPS, avatarThumb } from "../frontend/src/avatars.js";
 import { setPreferredAvatar, getStoredAvatar } from "../frontend/src/storage.js";
 
 test("SIGNER_AVATARS lists all 5 built-in Sign-Speak avatars with friendly labels", () => {
@@ -127,13 +127,72 @@ test("resolveReferenceAction: cached clip only for default-female, demo note oth
   assert.equal(resolveReferenceAction({ ...base, sessionCache: sess, phraseId: "greet-hello-meet", avatar: "v2-subject-1", proxyUrl: "https://w.example" }), "session");
 });
 
-test("index.html exposes an accessible labeled Signer Avatar select with all 5 options", async () => {
+test("index.html has a simple top bar, Settings & Accessibility dialog, and signer choices container", async () => {
   const { readFileSync } = await import("node:fs");
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
-  assert.ok(html.includes('<label for="select-signer-avatar"'));
-  assert.ok(html.includes('id="select-signer-avatar"'));
-  for (const id of ["default-female", "default-male", "v2-subject-1", "v2-subject-2", "v2-subject-3"]) {
-    assert.ok(html.includes(`value="${id}"`), id);
+  assert.ok(html.includes('id="signer-choices"'));
+  assert.ok(html.includes('role="radiogroup"'));
+  assert.ok(html.includes("Settings &amp; Accessibility"));
+  for (const id of ["set-high-contrast", "set-large-text", "set-reduced-motion", "set-captions", "set-demo", "tech-status"]) {
+    assert.ok(html.includes('id="' + id + '"'), id);
   }
-  assert.ok(html.includes('id="btn-generate-signer"'));
+  const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+  for (const jargon of ["Live Proxy", "SLG", "IRIS 5", "Gloss", "Proxy"]) {
+    assert.ok(!main.includes(jargon), "jargon in main: " + jargon);
+  }
+});
+
+test("index.html links a clean SVG favicon that exists", async () => {
+  const { readFileSync, existsSync } = await import("node:fs");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes('<link rel="icon" href="./favicon.svg" type="image/svg+xml">'));
+  const svg = readFileSync(new URL("../frontend/favicon.svg", import.meta.url), "utf8");
+  assert.ok(svg.startsWith("<svg"));
+  assert.ok(existsSync(new URL("../frontend/favicon.svg", import.meta.url)));
+});
+
+test("index.html offers the custom phrase text box and the 1-2-3 Copy & Sign Along controls", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes("Or type any word or phrase you want to learn"));
+  assert.ok(html.includes("Show Me How to Sign It"));
+  assert.ok(html.includes('id="custom-input"'));
+  for (const id of ["avatar-video", "camera-preview", "btn-record", "btn-stop", "btn-loop", "btn-hide-avatar", "btn-sample", "replay-avatar-video", "replay-you-video"]) {
+    assert.ok(html.includes('id="' + id + '"'), id);
+  }
+  for (const sp of ["0.5", "0.75", "1"]) assert.ok(html.includes('data-speed="' + sp + '"'), sp);
+  assert.ok(html.includes("Hide avatar (test from memory)"));
+  assert.ok(html.includes("Try Sample Clip"));
+});
+
+test("visibleAvatars shows only verified avatars, intersects the live list, and drops failed ones", () => {
+  assert.deepEqual(visibleAvatars().map((a) => a.id), VERIFIED_AVATAR_IDS);
+  assert.deepEqual(
+    visibleAvatars({ upstreamIds: ["default-female", "default-male", "unknown-x"] }).map((a) => a.id),
+    ["default-female", "default-male"],
+  );
+  assert.ok(!visibleAvatars({ failedIds: ["v2-subject-2"] }).some((a) => a.id === "v2-subject-2"));
+  assert.deepEqual(visibleAvatars({ failedIds: VERIFIED_AVATAR_IDS }).map((a) => a.id), ["default-female"]);
+});
+
+test("validateGeneration requires a completed video from the requested avatar", () => {
+  assert.equal(validateGeneration({ status: "completed", avatar: "default-male", output: { url: "https://x/y.mp4" } }, "default-male").ok, true);
+  assert.equal(validateGeneration({ status: "completed", avatar: "default-female", output: { url: "https://x/y.mp4" } }, "default-male").reason, "avatar_mismatch");
+  assert.equal(validateGeneration({ status: "completed", avatar: "default-male", output: null }, "default-male").reason, "no_video");
+  assert.equal(validateGeneration({ status: "failed", avatar: "default-male", output: { url: "u" } }, "default-male").reason, "not_completed");
+});
+
+test("resolveReferenceSource: demo clips per avatar for Hello, session cache, live generate otherwise", async () => {
+  const { existsSync } = await import("node:fs");
+  const base = { text: "Hello, nice to meet you.", sessionCache: new Map() };
+  for (const av of VERIFIED_AVATAR_IDS) {
+    assert.equal(resolveReferenceSource({ ...base, phraseId: "greet-hello-meet", avatar: av, demoMode: true }), "demo_clip");
+    assert.ok(existsSync(new URL("../frontend/" + DEMO_HELLO_CLIPS[av].replace("./", ""), import.meta.url)), av);
+    assert.ok(existsSync(new URL("../frontend/" + avatarThumb(av).replace("./", ""), import.meta.url)), av);
+    assert.equal(resolveReferenceSource({ ...base, phraseId: "greet-hello-meet", avatar: av, demoMode: false }), "generate");
+  }
+  assert.equal(resolveReferenceSource({ ...base, text: "Book", phraseId: "family-book", avatar: "default-male", demoMode: true }), "demo_unavailable");
+  const sess = new Map([[cacheKey("Book", "v2-subject-1"), { url: "x" }]]);
+  assert.equal(resolveReferenceSource({ phraseId: "family-book", text: "book ", avatar: "v2-subject-1", demoMode: false, sessionCache: sess }), "session");
+  assert.notEqual(cacheKey("Book", "default-male"), cacheKey("Book", "default-female"));
 });
