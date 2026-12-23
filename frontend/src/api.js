@@ -45,7 +45,11 @@ export async function translateClipViaProxy({ baseUrl, blob, filename, durationS
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = payload?.error?.message || `Proxy returned HTTP ${res.status}`;
-    throw new Error(msg);
+    const err = new Error(msg);
+    // Pass along the Worker's error code (e.g. "file_rejected") so the page can explain it clearly.
+    err.code = payload?.error?.code;
+    err.status = res.status;
+    throw err;
   }
   return payload;
 }

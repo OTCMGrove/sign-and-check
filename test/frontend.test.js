@@ -438,12 +438,14 @@ test("v3: 8 second recording limit, clear countdown text, time-left badge, shrin
   assert.doesNotMatch(cssSrc, /\.record-help \{ display: none; \}/);
 });
 
-test("v3: phone-friendly capture, 1 Mbps with fallback, timeslice + size ceiling, mp4 filename on iOS", () => {
+test("v3: phone-friendly capture, 1 Mbps with fallback, size ceiling, mp4 filename on iOS", () => {
   assert.match(appSrc, /facingMode: "user", width: \{ ideal: 640 \}, height: \{ ideal: 480 \}, frameRate: \{ ideal: 24, max: 30 \}/);
   assert.match(appSrc, /const RECORD_VIDEO_BPS = 1_000_000;/);
   assert.match(appSrc, /optionAttempts\.push\(\{ mimeType, videoBitsPerSecond: RECORD_VIDEO_BPS \}\)/);
-  assert.match(appSrc, /mediaRecorder\.start\(RECORD_TIMESLICE_MS\)/);
-  assert.match(appSrc, /const RECORD_TIMESLICE_MS = 250;/);
+  // v5: no timeslice — chunked WebM lacks a Duration header and Sign-Speak rejects it (422).
+  assert.match(appSrc, /mediaRecorder\.start\(\)/);
+  assert.doesNotMatch(appSrc, /mediaRecorder\.start\([^)]/);
+  assert.doesNotMatch(appSrc, /RECORD_TIMESLICE_MS/);
   assert.match(appSrc, /const SAFE_RECORD_BYTES = 8\.5 \* 1024 \* 1024;/);
   assert.ok(8.5 * 1024 * 1024 < 10485760, "ceiling stays under the 10 MB Worker limit");
   assert.match(appSrc, /recordedBytes >= SAFE_RECORD_BYTES && mediaRecorder\.state === "recording"\) mediaRecorder\.stop\(\)/);
@@ -461,7 +463,7 @@ test("v3: recordingFilename picks mp4 for iPhone recordings and webm otherwise",
   assert.equal(fn("video/mp4;codecs=avc1"), "my-sign.mp4");
   assert.equal(fn("video/webm;codecs=vp8"), "my-sign.webm");
   assert.equal(fn(""), "my-sign.webm");
-  assert.match(appSrc, /if \(type\.includes\("mp4"\)\) return "my-sign\.mp4";/);
+  assert.match(appSrc + rf(new URL("../frontend/src/recording.js", import.meta.url), "utf8"), /if \(type\.startsWith\("video\/mp4"\)\) return "my-sign\.mp4";/);
 });
 
 /* ---------------- v4: simpler Mirrored description + results right under the video panes ---------------- */
@@ -497,4 +499,81 @@ test("v4: results, Grade Card, and status banner sit immediately beneath the two
   assert.match(htmlSrc, /<div id="status-banner" class="status-banner"[^>]*hidden>/);
   assert.match(appSrc, /revealResults\(\)/);
   assert.match(appSrc, /prefersReducedMotion\(\) \? "auto" : "smooth"/);
+});
+
+/* ---------------- v5: iPhone "could not read this video file" fix ---------------- */
+test("v5: recorder starts without a timeslice so WebM always carries a Duration header", () => {
+  assert.match(appSrc, /mediaRecorder\.start\(\);/);
+  assert.doesNotMatch(appSrc, /\.start\(\s*\d/);
+  assert.match(appSrc, /EBML Duration header/);
+});
+
+test("v5: post-stop 10 MB guard runs before upload with a plain-English message", () => {
+  assert.match(appSrc, /const MAX_UPLOAD_BYTES = 10 \* 1024 \* 1024;/);
+  const guard = appSrc.indexOf("recordedBlob.size > MAX_UPLOAD_BYTES");
+  const send = appSrc.indexOf("await translateClipViaProxy({");
+  assert.ok(guard > 0 && guard < send, "size guard comes before the upload");
+  assert.match(appSrc, /over the 10 MB upload limit, so it was not sent/);
+});
+
+test("v5: iOS/Safari prefer MP4; Chrome/Android/others prefer WebM", async () => {
+  const { isAppleSafari, preferredRecordingTypes } = await import("../frontend/src/recording.js");
+  const apple = [
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1",
+    "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+  ];
+  const others = [
+    ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "MacIntel"],
+    ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0", "MacIntel"],
+    ["Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", "Linux armv8l"],
+    ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Win32"],
+    ["Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", "Linux x86_64"],
+    ["Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36", "Linux x86_64"],
+  ];
+  for (const ua of apple) {
+    assert.equal(isAppleSafari({ userAgent: ua }), true, ua);
+    assert.deepEqual(preferredRecordingTypes({ userAgent: ua }), ["video/mp4", "video/webm;codecs=vp8", "video/webm"]);
+  }
+  // iPadOS desktop mode: reports as Mac, but has touch
+  assert.equal(isAppleSafari({ userAgent: apple[3], platform: "MacIntel", maxTouchPoints: 5 }), true);
+  for (const [ua, platform] of others) {
+    assert.equal(isAppleSafari({ userAgent: ua, platform, maxTouchPoints: 0 }), false, ua);
+    assert.deepEqual(preferredRecordingTypes({ userAgent: ua, platform, maxTouchPoints: 0 }), ["video/webm;codecs=vp8", "video/webm", "video/mp4"]);
+  }
+  assert.equal(isAppleSafari(undefined) || isAppleSafari({}), false);
+  assert.match(appSrc, /const mimeCandidates = preferredRecordingTypes\(\);/);
+  assert.match(appSrc, /mimeCandidates\.find\(\(m\) => window\.MediaRecorder\?\.isTypeSupported\?\.\(m\)\)/);
+});
+
+test("v5: upload filename extension matches the actual blob MIME type", async () => {
+  const { recordingFilename } = await import("../frontend/src/recording.js");
+  assert.equal(recordingFilename({ type: "video/mp4" }), "my-sign.mp4");
+  assert.equal(recordingFilename({ type: "video/mp4;codecs=avc1" }), "my-sign.mp4");
+  assert.equal(recordingFilename({ type: "video/mp4;codecs=hvc1" }), "my-sign.mp4");
+  assert.equal(recordingFilename({ type: "VIDEO/MP4" }), "my-sign.mp4");
+  assert.equal(recordingFilename({ type: "video/webm;codecs=vp8" }), "my-sign.webm");
+  assert.equal(recordingFilename({ type: "video/webm" }), "my-sign.webm");
+  assert.equal(recordingFilename({ type: "" }), "my-sign.webm");
+  assert.equal(recordingFilename(null), "my-sign.webm");
+  assert.match(appSrc, /filename: recordingFilename\(recordedBlob\)/);
+});
+
+test("v5: unreadable-video banner shows plain-English text plus a compact diagnostic tag", async () => {
+  const { recordingDiagnosticTag, isUnreadableVideoError, UNREADABLE_VIDEO_MESSAGE } = await import("../frontend/src/recording.js");
+  assert.equal(recordingDiagnosticTag({ type: "video/mp4", sizeBytes: 0.9 * 1024 * 1024, durationSeconds: 6.2 }), "(format: mp4, 0.9 MB, 6.2s)");
+  assert.equal(recordingDiagnosticTag({ type: "video/webm;codecs=vp8", sizeBytes: 812345, durationSeconds: 7.96 }), "(format: webm, 0.8 MB, 8.0s)");
+  assert.equal(recordingDiagnosticTag({ type: "video/mp4" }), "(format: mp4)");
+  assert.equal(recordingDiagnosticTag({ sizeBytes: 2 * 1024 * 1024, durationSeconds: 3 }), "(2.0 MB, 3.0s)");
+  assert.equal(recordingDiagnosticTag({ type: "", sizeBytes: NaN, durationSeconds: undefined }), "");
+  assert.equal(recordingDiagnosticTag(), "");
+  assert.equal(UNREADABLE_VIDEO_MESSAGE, "Sign-Speak could not read this video file. Please try again in good light and keep the clip under 10 seconds.");
+  assert.equal(isUnreadableVideoError({ message: "Sign-Speak could not read this video file. Please try another clip." }), true);
+  assert.equal(isUnreadableVideoError({ message: "x", code: "file_rejected" }), true);
+  assert.equal(isUnreadableVideoError({ message: "Daily limit reached." }), false);
+  assert.equal(isUnreadableVideoError(null), false);
+  assert.match(appSrc, /isUnreadableVideoError\(err\)/);
+  const apiSrc = rf(new URL("../frontend/src/api.js", import.meta.url), "utf8");
+  assert.match(apiSrc, /err\.code = payload\?\.error\?\.code;/);
 });
