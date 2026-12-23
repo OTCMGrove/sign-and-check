@@ -3,348 +3,194 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sign &amp; Check — Accessible ASL Practice Studio (IRIS 5)</title>
-  <meta name="description" content="Practice natural-pace ASL phrases with honest, privacy-first feedback powered by Sign-Speak IRIS 5. No account or sound required.">
+  <title>Sign &amp; Check — Learn ASL, one sign at a time</title>
+  <meta name="description" content="A simple, friendly way for kids and adults to learn American Sign Language: pick or type a word, watch the signer, copy and sign along, then check your sign.">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles/main.css">
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to practice studio</a>
+  <a class="skip-link" href="#main-content">Skip to the lesson</a>
 
   <header class="site-header" role="banner">
     <div class="container header-inner">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-            <rect width="32" height="32" rx="8" fill="currentColor" opacity="0.12"/>
-            <path d="M9 16.5L13.5 21L23 11.5" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="23.5" cy="21.5" r="2.25" fill="currentColor"/>
-          </svg>
-        </span>
-        <div>
-          <h1 class="brand-title">Sign &amp; Check</h1>
-          <p class="brand-sub">Accessible ASL Practice Studio &middot; Sign-Speak IRIS 5</p>
-        </div>
+        <img class="brand-mark" src="./favicon.svg" alt="" width="36" height="36">
+        <h1 class="brand-title">Sign &amp; Check</h1>
       </div>
-
-      <nav class="a11y-toolbar" aria-label="Display and proxy controls">
-        <button type="button" id="btn-high-contrast" class="tool-btn" aria-pressed="false">
-          High Contrast
-        </button>
-        <button type="button" id="btn-large-text" class="tool-btn" aria-pressed="false">
-          Large Text
-        </button>
-        <button type="button" id="btn-proxy-settings" class="tool-btn" aria-haspopup="dialog">
-          <span class="status-dot" id="proxy-status-dot" aria-hidden="true"></span>
-          <span id="proxy-status-label">Demo Mode</span>
-        </button>
-      </nav>
+      <button type="button" id="btn-settings" class="btn-settings" aria-haspopup="dialog" aria-controls="settings-dialog">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3.2" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Settings &amp; Accessibility</span>
+      </button>
     </div>
   </header>
 
-  <main id="main-content" class="container main-layout" tabindex="-1">
-    <!-- Hero / Quick-Start Strip -->
-    <section class="intro-band" aria-labelledby="intro-heading">
-      <div class="intro-copy">
-        <h2 id="intro-heading">Practice natural ASL with honest, visual feedback</h2>
-        <p>
-          Pick a guided phrase, sign at a comfortable conversational pace, and see how Sign-Speak IRIS 5 understands it.
-          Zero sound required. Your progress stays privately in your browser.
-        </p>
+  <main id="main-content" class="container" tabindex="-1">
+    <p class="lede">Learn ASL in 3 easy steps: <strong>pick a word</strong>, <strong>watch and copy</strong>, then <strong>sign along and check</strong>.</p>
+
+    <!-- STEP 1 -->
+    <section class="card step" id="step-1" aria-labelledby="step-1-heading">
+      <div class="step-head">
+        <span class="step-num" aria-hidden="true">1</span>
+        <h2 id="step-1-heading">Pick or type what you want to sign</h2>
       </div>
-      <div class="intro-actions">
-        <button type="button" id="btn-instant-sample" class="btn btn-primary btn-lg">
-          Try Sample Clip (No Camera Needed)
-        </button>
-        <div class="progress-pills" aria-label="Local practice progress">
-          <div class="pill">
-            <span class="pill-value" id="stat-mastered">0 / 16</span>
-            <span class="pill-label">Mastered</span>
-          </div>
-          <div class="pill">
-            <span class="pill-value" id="stat-streak">0</span>
-            <span class="pill-label">Day Streak</span>
-          </div>
-          <div class="pill">
-            <span class="pill-value" id="stat-attempts">0</span>
-            <span class="pill-label">Attempts</span>
-          </div>
+
+      <div id="topic-pills" class="topic-pills" role="group" aria-label="Topics"></div>
+      <div id="phrase-cards" class="phrase-cards" role="group" aria-label="Words and phrases"></div>
+
+      <form id="custom-form" class="custom-form" novalidate>
+        <label for="custom-input" class="custom-label">Or type any word or phrase you want to learn&hellip;</label>
+        <div class="custom-row">
+          <input type="text" id="custom-input" maxlength="120" autocomplete="off" placeholder="For example: I love you, Mom, or Good night" aria-describedby="custom-help">
+          <button type="submit" id="btn-custom-generate" class="btn btn-primary">Show Me How to Sign It</button>
         </div>
-      </div>
+        <p id="custom-help" class="help-text">Up to 120 characters. Letters, numbers, and simple punctuation work best.</p>
+      </form>
     </section>
 
-    <!-- Main 2-Column Studio -->
-    <div class="workspace-grid">
-      <!-- Left: Guided Practice Decks -->
-      <section class="card deck-panel" aria-labelledby="decks-heading">
-        <div class="panel-header">
-          <h2 id="decks-heading">Guided Practice Decks</h2>
-          <p class="panel-hint">Choose a topic, then select any phrase to practice.</p>
+    <!-- STEPS 2 & 3 -->
+    <section class="card step" id="step-2" aria-labelledby="step-2-heading">
+      <div class="step-head">
+        <span class="step-num" aria-hidden="true">2</span>
+        <h2 id="step-2-heading">Watch &amp; practice along</h2>
+      </div>
+
+      <div class="now-learning" aria-live="polite">
+        <span class="now-label">Now learning:</span>
+        <strong id="active-phrase" class="active-phrase"></strong>
+      </div>
+
+      <div class="signer-row">
+        <span class="signer-label" id="signer-label">Choose a signer:</span>
+        <div id="signer-choices" class="signer-choices" role="radiogroup" aria-labelledby="signer-label"></div>
+      </div>
+
+      <div id="stage" class="stage">
+        <!-- Reference avatar -->
+        <figure class="pane pane-avatar" id="avatar-pane">
+          <figcaption class="pane-label"><span id="avatar-pane-title">Signer</span></figcaption>
+          <div class="pane-media">
+            <video id="avatar-video" playsinline muted loop preload="metadata" aria-label="Signer showing how to sign the word or phrase"></video>
+            <div id="avatar-loading" class="pane-overlay" hidden><span class="spinner" aria-hidden="true"></span><span id="avatar-loading-text">Getting the sign ready&hellip;</span></div>
+            <div id="avatar-message" class="pane-overlay pane-message" hidden><p id="avatar-message-text"></p><button type="button" id="btn-avatar-retry" class="btn btn-secondary btn-sm" hidden>Try Again</button></div>
+            <div id="avatar-hidden-note" class="pane-overlay pane-message" hidden><p>Avatar hidden.<br>Sign from memory!</p></div>
+          </div>
+          <div id="avatar-caption" class="caption" hidden></div>
+        </figure>
+
+        <!-- Learner camera -->
+        <figure class="pane pane-camera" id="camera-pane">
+          <figcaption class="pane-label">You</figcaption>
+          <div class="pane-media">
+            <video id="camera-preview" autoplay playsinline muted aria-label="Your live camera, mirrored like a mirror"></video>
+            <video id="recorded-preview" playsinline muted controls hidden aria-label="Your recording"></video>
+            <div id="camera-placeholder" class="pane-overlay pane-message">
+              <p id="camera-placeholder-text">Turn on your camera to practice in the mirror and sign along.</p>
+              <button type="button" id="btn-enable-camera" class="btn btn-primary">Turn On My Camera</button>
+              <p class="privacy-note">Video only &mdash; sound is never recorded.</p>
+            </div>
+            <div id="countdown-overlay" class="countdown-overlay" hidden aria-live="assertive"></div>
+            <div id="rec-badge" class="rec-badge" hidden><span class="rec-dot" aria-hidden="true"></span> Recording <strong id="rec-timer">0.0s</strong></div>
+          </div>
+          <div id="camera-caption" class="caption" hidden>You</div>
+        </figure>
+      </div>
+
+      <div class="avatar-controls" role="group" aria-label="Signer video controls">
+        <button type="button" id="btn-replay-avatar" class="btn btn-secondary btn-sm">&#8635; Watch Again</button>
+        <button type="button" id="btn-loop" class="btn btn-toggle btn-sm" aria-pressed="true">Loop: On</button>
+        <div class="speed-group" role="group" aria-label="Speed">
+          <span class="speed-label">Speed:</span>
+          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="0.5" aria-pressed="false">0.5x</button>
+          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="0.75" aria-pressed="false">0.75x</button>
+          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="1" aria-pressed="true">1x</button>
+        </div>
+        <button type="button" id="btn-hide-avatar" class="btn btn-toggle btn-sm" aria-pressed="false">Hide avatar (test from memory)</button>
+      </div>
+      <p id="practice-note" class="help-text" aria-live="polite">Copy the signer. Slow it down or loop it as many times as you like.</p>
+
+      <hr class="divider">
+
+      <div class="step-head">
+        <span class="step-num" aria-hidden="true">3</span>
+        <h2 id="step-3-heading">Record with the avatar &amp; check your sign</h2>
+      </div>
+      <p class="help-text">When you press <strong>Record</strong>, the signer starts again right beside you so you can sign along together.</p>
+
+      <div class="record-actions">
+        <button type="button" id="btn-record" class="btn btn-record btn-lg">&#9679; Record</button>
+        <button type="button" id="btn-stop" class="btn btn-danger btn-lg" hidden>&#9632; Stop &amp; Check</button>
+        <button type="button" id="btn-sample" class="btn btn-secondary">Try Sample Clip (no camera needed)</button>
+      </div>
+      <p id="sample-credit" class="credit" hidden>Sample clip: &ldquo;ASL BOOK&rdquo; by Richard Goodrow (<a href="https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).</p>
+
+      <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+      <!-- Results -->
+      <section id="results" class="results" aria-labelledby="results-heading" aria-live="polite" hidden>
+        <h3 id="results-heading" class="results-heading"></h3>
+        <p id="results-message" class="results-message"></p>
+
+        <div class="replay-compare" id="replay-compare">
+          <figure class="pane" id="replay-avatar-pane">
+            <figcaption class="pane-label">The signer</figcaption>
+            <div class="pane-media">
+              <video id="replay-avatar-video" playsinline muted loop controls aria-label="The signer showing the word or phrase"></video>
+            </div>
+          </figure>
+          <figure class="pane">
+            <figcaption class="pane-label" id="replay-you-label">You</figcaption>
+            <div class="pane-media">
+              <video id="replay-you-video" playsinline muted loop controls aria-label="Your recording"></video>
+            </div>
+          </figure>
+        </div>
+        <div class="replay-actions">
+          <button type="button" id="btn-replay-both" class="btn btn-secondary btn-sm">&#9654; Play Side-by-Side Replay</button>
         </div>
 
-        <div id="deck-tabs" class="deck-tabs" role="tablist" aria-label="Practice topics"></div>
+        <dl class="result-details">
+          <div><dt>You wanted to sign</dt><dd id="result-target"></dd></div>
+          <div><dt>We understood</dt><dd id="result-recognized"></dd></div>
+        </dl>
+        <div id="result-words" class="word-chips" aria-label="Word-by-word comparison"></div>
 
-        <p id="deck-description" class="deck-description"></p>
-
-        <ul id="phrase-list" class="phrase-list" aria-label="Phrases in selected deck"></ul>
+        <div class="results-actions">
+          <button type="button" id="btn-try-again" class="btn btn-primary">Try Again</button>
+          <button type="button" id="btn-next" class="btn btn-secondary">Next Word &rarr;</button>
+        </div>
+        <p class="progress-line" id="progress-line"></p>
+        <p class="honest-note">This check looks at the meaning of your sign. It is a friendly practice helper, not a grade. Keep practicing &mdash; every try helps!</p>
       </section>
-
-      <!-- Right: Practice Studio -->
-      <section class="card studio-panel" aria-labelledby="studio-heading">
-        <div class="studio-top">
-          <div>
-            <span class="eyebrow" id="active-deck-badge">Family &amp; Reading</span>
-            <h2 id="studio-heading" class="target-phrase">Every day, my daughter and I read a book together.</h2>
-          </div>
-          <div class="studio-top-meta">
-            <span class="difficulty-badge" id="active-difficulty">Sentence</span>
-            <button type="button" id="btn-watch-reference" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="reference-drawer">
-              Watch Reference Sign
-            </button>
-          </div>
-        </div>
-
-        <!-- Reference Sign Avatar Drawer (Sign-Speak SLG 3.0) -->
-        <section id="reference-drawer" class="reference-drawer" aria-labelledby="reference-heading" hidden>
-          <div class="reference-header">
-            <div>
-              <h3 id="reference-heading">Sign-Speak Reference Avatar</h3>
-              <p id="reference-meta" class="reference-meta"></p>
-            </div>
-            <button type="button" id="btn-close-reference" class="btn btn-ghost btn-sm" aria-label="Hide reference sign">Hide</button>
-          </div>
-          <div class="avatar-picker-row">
-            <label for="select-signer-avatar" class="avatar-picker-label">Signer Avatar</label>
-            <select id="select-signer-avatar" class="avatar-select" aria-describedby="avatar-picker-help">
-              <option value="default-female" selected>Female signer (default)</option>
-              <option value="default-male">Male signer</option>
-              <option value="v2-subject-1">Signer A (v2)</option>
-              <option value="v2-subject-2">Signer B (v2)</option>
-              <option value="v2-subject-3">Signer C (v2)</option>
-            </select>
-            <button type="button" id="btn-generate-signer" class="btn btn-secondary btn-sm">
-              Generate with Selected Signer
-            </button>
-          </div>
-          <p id="avatar-picker-help" class="avatar-picker-help">Choose which Sign-Speak signer demonstrates the reference. Your choice is remembered in this browser.</p>
-          <p id="avatar-picker-note" class="avatar-picker-note" aria-live="polite" hidden></p>
-          <div id="reference-video-wrap" class="reference-video-wrap" hidden>
-            <video id="reference-video" controls loop playsinline muted aria-label="Sign-Speak reference signing avatar video"></video>
-          </div>
-          <div id="reference-demo-note" class="reference-demo-note" hidden>
-            <p>Live avatar generation for any phrase runs through your Cloudflare Worker proxy (<code>POST /api/generate</code>). In Demo Mode, you can watch our verified Sign-Speak <code>slg.3.sm</code> avatar clip right now:</p>
-            <button type="button" id="btn-jump-cached-avatar" class="btn btn-secondary btn-sm">
-              Watch &ldquo;Hello, nice to meet you.&rdquo; Avatar
-            </button>
-          </div>
-        </section>
-
-        <div class="tips-grid" aria-label="Practice guidance">
-          <div class="tip-box">
-            <strong>Natural Pace</strong>
-            <p id="tip-pace"></p>
-          </div>
-          <div class="tip-box">
-            <strong>Camera Framing</strong>
-            <p id="tip-framing"></p>
-          </div>
-        </div>
-
-        <!-- Mode Switcher -->
-        <div class="mode-bar" role="group" aria-label="Practice input mode">
-          <button type="button" class="mode-btn active" data-mode="sample" aria-pressed="true">
-            Sample Clip (Instant)
-          </button>
-          <button type="button" class="mode-btn" data-mode="webcam" aria-pressed="false">
-            Webcam Record
-          </button>
-          <button type="button" class="mode-btn" data-mode="upload" aria-pressed="false">
-            Upload Video
-          </button>
-        </div>
-
-        <!-- Mode 1: Verified Sample Clip -->
-        <div id="panel-sample" class="mode-panel">
-          <div class="video-stage">
-            <video id="sample-video" controls playsinline muted preload="metadata" aria-label="Sample ASL video: ASL BOOK by Richard Goodrow">
-              <source src="./assets/clips/asl_book_ccby3.mp4" type="video/mp4">
-              Your browser does not support HTML5 video.
-            </video>
-          </div>
-          <div class="attribution-box">
-            <p>
-              <strong>Sample Clip Attribution:</strong>
-              &ldquo;ASL BOOK&rdquo; by Richard Goodrow
-              (<a href="https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>,
-              <a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).
-              Audio removed; publicly shared with signer consent under CC BY 3.0.
-            </p>
-          </div>
-          <div class="studio-actions">
-            <button type="button" id="btn-run-sample" class="btn btn-primary">
-              Check Sample Clip with IRIS 5
-            </button>
-            <span class="action-note">Uses verified Sign-Speak <code>iris.5.glance</code> output &middot; Instant &amp; $0</span>
-          </div>
-        </div>
-
-        <!-- Mode 2: Webcam Record -->
-        <div id="panel-webcam" class="mode-panel" hidden>
-          <div id="webcam-consent-card" class="consent-card">
-            <h3>Privacy &amp; Consent Before Enabling Camera</h3>
-            <ul>
-              <li>Video is recorded <strong>only</strong> while you press Start Recording (up to 12 seconds).</li>
-              <li><strong>Audio is never recorded</strong> (visual-only ASL capture).</li>
-              <li>When you click &ldquo;Check My Signing,&rdquo; your clip is sent through our secure proxy to Sign-Speak&rsquo;s API solely for translation and is not stored permanently by Sign &amp; Check.</li>
-            </ul>
-            <label class="checkbox-row">
-              <input type="checkbox" id="webcam-consent-check">
-              <span>I consent to recording my own signing clip and sending it for ASL translation.</span>
-            </label>
-            <button type="button" id="btn-enable-camera" class="btn btn-primary" disabled>
-              Enable Camera (Video Only)
-            </button>
-          </div>
-
-          <div id="webcam-stage-wrap" hidden>
-            <div class="video-stage webcam-stage">
-              <video id="webcam-preview" autoplay playsinline muted aria-label="Live camera preview"></video>
-              <video id="recorded-preview" controls playsinline muted hidden aria-label="Recorded ASL clip preview"></video>
-              <div id="countdown-overlay" class="countdown-overlay" hidden aria-live="assertive"></div>
-              <div id="rec-badge" class="rec-badge" hidden aria-live="polite">
-                <span class="rec-dot" aria-hidden="true"></span>
-                <span>Recording <strong id="rec-timer">0.0s</strong> / 12.0s</span>
-              </div>
-            </div>
-            <div class="studio-actions">
-              <button type="button" id="btn-start-record" class="btn btn-primary">Start 3-2-1 Recording</button>
-              <button type="button" id="btn-stop-record" class="btn btn-danger" hidden>Stop Recording</button>
-              <button type="button" id="btn-submit-recording" class="btn btn-primary" hidden>Check My Signing</button>
-              <button type="button" id="btn-retake-recording" class="btn btn-secondary" hidden>Record Again</button>
-              <button type="button" id="btn-disable-camera" class="btn btn-ghost">Turn Off Camera</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Mode 3: Video Upload -->
-        <div id="panel-upload" class="mode-panel" hidden>
-          <div class="upload-box">
-            <label for="video-file-input" class="upload-label">
-              <strong>Choose an ASL video clip</strong>
-              <span>MP4, WebM, MOV, or OGV &middot; Up to 5 MB &middot; 15 seconds max</span>
-            </label>
-            <input type="file" id="video-file-input" accept="video/mp4,video/webm,video/quicktime,video/ogg">
-            <p id="upload-file-meta" class="upload-meta" aria-live="polite"></p>
-          </div>
-          <label class="checkbox-row">
-            <input type="checkbox" id="upload-consent-check">
-            <span>I confirm everyone appearing in this video consented to sharing it for ASL translation.</span>
-          </label>
-          <div class="studio-actions">
-            <button type="button" id="btn-submit-upload" class="btn btn-primary" disabled>
-              Upload &amp; Check Signing
-            </button>
-          </div>
-        </div>
-
-        <!-- Live Status Banner -->
-        <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
-
-        <!-- Feedback Results Card -->
-        <section id="feedback-section" class="feedback-card" aria-labelledby="feedback-heading" aria-live="polite" hidden>
-          <div class="feedback-header">
-            <div>
-              <span id="feedback-badge" class="outcome-badge">Understood as your target</span>
-              <h3 id="feedback-heading">Sign-Speak IRIS 5 Result</h3>
-            </div>
-            <div class="confidence-box" aria-label="Recognition confidence">
-              <span class="confidence-label">Confidence</span>
-              <strong id="feedback-confidence" class="confidence-value">97.9%</strong>
-            </div>
-          </div>
-
-          <div class="confidence-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="confidence-bar-wrap">
-            <div id="confidence-bar-fill" class="confidence-fill"></div>
-          </div>
-
-          <p id="feedback-summary" class="feedback-summary"></p>
-
-          <div class="replay-grid">
-            <div class="replay-video-box" id="replay-video-box" hidden>
-              <div class="replay-box-header">
-                <h4 id="replay-video-title">Side-by-Side Clip Replay</h4>
-                <span class="replay-hint">Loop &amp; compare</span>
-              </div>
-              <div class="replay-stage">
-                <video id="replay-video" controls loop playsinline muted aria-label="Side-by-side learner clip replay"></video>
-              </div>
-            </div>
-
-            <div class="replay-analysis-col">
-              <div class="result-block">
-                <h4>What IRIS 5 Recognized</h4>
-                <blockquote id="feedback-recognized" class="recognized-quote"></blockquote>
-                <p class="model-meta" id="feedback-model-meta"></p>
-              </div>
-              <div class="result-block">
-                <h4>Word-by-Word Comparison</h4>
-                <div id="feedback-word-chips" class="word-chips" aria-label="Target phrase word comparison"></div>
-                <p id="feedback-extra-words" class="extra-words" hidden></p>
-              </div>
-              <div id="segments-wrap" class="segments-wrap" hidden>
-                <h4>Timed Caption Segments</h4>
-                <ol id="segments-list" class="segments-list"></ol>
-              </div>
-            </div>
-          </div>
-
-          <p class="honest-note">
-            <strong>Honest feedback note:</strong> Sign &amp; Check evaluates whether Sign-Speak IRIS 5 understood your signing as the target English meaning. It does not judge handshape, regional signs, or Deaf dialect variation.
-          </p>
-
-          <div class="studio-actions">
-            <button type="button" id="btn-next-phrase" class="btn btn-secondary">Next Phrase &rarr;</button>
-          </div>
-        </section>
-      </section>
-    </div>
+    </section>
   </main>
 
-  <footer class="site-footer" role="contentinfo">
-    <div class="container footer-inner">
-      <p>
-        <strong>Sign &amp; Check</strong> &middot; Built by Perpetual Grove Software Engineering &amp; Research for the Sign-Speak IRIS 5 Hackathon.
-      </p>
-      <p class="footer-meta">
-        Privacy-first: progress is saved only in your browser&rsquo;s local storage; no account required; zero audio recorded.
-        Sample video &ldquo;ASL BOOK&rdquo; by Richard Goodrow (<a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).
-      </p>
+  <footer class="site-footer">
+    <div class="container">
+      <p>Sign &amp; Check &middot; Built by Perpetual Grove Software Engineering &amp; Research for the Sign-Speak IRIS 5 Hackathon. Your progress stays in your browser. No account needed.</p>
     </div>
   </footer>
 
-  <!-- Proxy Settings Modal -->
-  <div id="proxy-modal-backdrop" class="modal-backdrop" hidden>
-    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="proxy-modal-title">
+  <!-- Settings & Accessibility dialog -->
+  <div id="settings-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog" id="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="modal-header">
-        <h2 id="proxy-modal-title">Cloudflare Worker Proxy Settings</h2>
-        <button type="button" id="btn-close-modal" class="btn btn-ghost" aria-label="Close settings">Close</button>
+        <h2 id="settings-title">Settings &amp; Accessibility</h2>
+        <button type="button" id="btn-close-settings" class="btn btn-ghost" aria-label="Close settings">Close</button>
       </div>
-      <p class="modal-copy">
-        Sign &amp; Check connects to its live Cloudflare Worker (<code>https://sign-and-check-api.otcmgrove.workers.dev</code>) automatically for webcam, video upload, and signer avatar checks. Choose <strong>Use Demo Mode</strong> anytime to practice offline with the instant sample clip. Your Sign-Speak API key stays securely on the Worker and never touches the browser.
-      </p>
-      <div class="field-group">
-        <label for="input-proxy-url">Worker Proxy Base URL</label>
-        <input type="url" id="input-proxy-url" placeholder="https://sign-and-check-api.otcmgrove.workers.dev" autocomplete="off">
+
+      <div class="setting-list">
+        <label class="setting-row"><input type="checkbox" id="set-high-contrast"><span><strong>High Contrast</strong><small>Black background with bright colors.</small></span></label>
+        <label class="setting-row"><input type="checkbox" id="set-large-text"><span><strong>Larger Text</strong><small>Makes all text bigger.</small></span></label>
+        <label class="setting-row"><input type="checkbox" id="set-reduced-motion"><span><strong>Reduced Motion</strong><small>Turns off animations and the 3-2-1 countdown motion.</small></span></label>
+        <label class="setting-row"><input type="checkbox" id="set-captions"><span><strong>Captions</strong><small>Shows the word or phrase under the signer.</small></span></label>
+        <label class="setting-row"><input type="checkbox" id="set-demo"><span><strong>Demo / Sample Mode</strong><small>Practice offline with saved signer clips and the sample check. Nothing is sent anywhere.</small></span></label>
       </div>
-      <div class="field-group">
-        <label for="input-judge-code">Optional Judge Access Code</label>
-        <input type="text" id="input-judge-code" placeholder="Leave blank if not required" autocomplete="off">
-      </div>
-      <p id="proxy-test-result" class="modal-status" aria-live="polite"></p>
-      <div class="modal-actions">
-        <button type="button" id="btn-use-demo" class="btn btn-ghost">Use Demo Mode</button>
-        <button type="button" id="btn-test-proxy" class="btn btn-secondary">Test Connection</button>
-        <button type="button" id="btn-save-proxy" class="btn btn-primary">Save Settings</button>
-      </div>
+
+      <details class="tech-details">
+        <summary>Technical status</summary>
+        <p id="tech-status" class="help-text">Checking&hellip;</p>
+        <p class="help-text">Sign checking uses Sign-Speak IRIS 5. Signer videos use Sign-Speak sign generation. The API key stays on PG-SER&rsquo;s Cloudflare Worker proxy and never reaches the browser.</p>
+      </details>
     </div>
   </div>
 

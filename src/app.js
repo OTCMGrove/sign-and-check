@@ -1,16 +1,34 @@
-import { PRACTICE_DECKS, SAMPLE_CLIP_FIXTURE, CACHED_AVATAR_REFS, findPhrase } from "./decks.js";
+import { PRACTICE_DECKS, SAMPLE_CLIP_FIXTURE, findPhrase } from "./decks.js";
 import { evaluateAttempt } from "./matcher.js";
-import { loadState, saveState, recordPracticeAttempt, setPreferredAvatar, getStoredAvatar, DEMO_MODE_SENTINEL } from "./storage.js";
-import { SIGNER_AVATARS, avatarLabel, resolveReferenceAction } from "./avatars.js";
+import { loadState, saveState, recordPracticeAttempt, setPreferredAvatar, getStoredAvatar, DEMO_MODE_SENTINEL, DEFAULT_PROXY_URL } from "./storage.js";
+import {
+  SIGNER_AVATARS,
+  DEFAULT_AVATAR_ID,
+  avatarShortLabel,
+  avatarThumb,
+  normalizeAvatarId,
+  visibleAvatars,
+  validateGeneration,
+  cacheKey,
+  resolveReferenceSource,
+  DEMO_HELLO_CLIPS,
+} from "./avatars.js";
 import { checkProxyHealth, translateClipViaProxy, generateReferenceSignViaProxy } from "./api.js";
 
 const MAX_RECORD_SECONDS = 12;
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const CUSTOM_MAX_CHARS = 120;
+
+const TOPIC_ORDER = [
+  { id: "everyday-greetings", label: "Greetings" },
+  { id: "daily-essentials", label: "Everyday" },
+  { id: "family-reading", label: "Family & Kids" },
+  { id: "emergency-help", label: "Emergency" },
+];
 
 let appState = loadState();
-let activeDeckId = PRACTICE_DECKS[0].id;
-let activePhraseId = PRACTICE_DECKS[0].phrases[0].id;
-let activeMode = "sample";
+let activeDeckId = "everyday-greetings";
+let activePhraseId = "greet-hello-meet";
+let customPhrase = null; // { id, target, acceptedVariants, hint }
 
 let mediaStream = null;
 let mediaRecorder = null;
@@ -18,745 +36,795 @@ let recordedChunks = [];
 let recordedBlob = null;
 let recordedDuration = 0;
 let recordTimerId = null;
-let judgeCodeSession = "";
-const sessionAvatarCache = new Map();
+let isRecording = false;
+
+const sessionAvatarCache = new Map(); // cacheKey(text, avatar) -> { url, avatar }
+const failedAvatars = new Set();
+let upstreamAvatarIds = null;
+let referenceToken = 0;
+let currentReferenceUrl = null;
 let lastReplayObjectUrl = null;
+let loopOn = true;
+let speed = 1;
+let avatarHidden = false;
 
+const $ = (id) => document.getElementById(id);
 const el = {
-  btnHighContrast: document.getElementById("btn-high-contrast"),
-  btnLargeText: document.getElementById("btn-large-text"),
-  btnProxySettings: document.getElementById("btn-proxy-settings"),
-  proxyStatusDot: document.getElementById("proxy-status-dot"),
-  proxyStatusLabel: document.getElementById("proxy-status-label"),
-  btnInstantSample: document.getElementById("btn-instant-sample"),
+  btnSettings: $("btn-settings"),
+  settingsBackdrop: $("settings-backdrop"),
+  btnCloseSettings: $("btn-close-settings"),
+  setHighContrast: $("set-high-contrast"),
+  setLargeText: $("set-large-text"),
+  setReducedMotion: $("set-reduced-motion"),
+  setCaptions: $("set-captions"),
+  setDemo: $("set-demo"),
+  techStatus: $("tech-status"),
 
-  statMastered: document.getElementById("stat-mastered"),
-  statStreak: document.getElementById("stat-streak"),
-  statAttempts: document.getElementById("stat-attempts"),
+  topicPills: $("topic-pills"),
+  phraseCards: $("phrase-cards"),
+  customForm: $("custom-form"),
+  customInput: $("custom-input"),
+  btnCustomGenerate: $("btn-custom-generate"),
 
-  deckTabs: document.getElementById("deck-tabs"),
-  deckDescription: document.getElementById("deck-description"),
-  phraseList: document.getElementById("phrase-list"),
+  activePhrase: $("active-phrase"),
+  signerChoices: $("signer-choices"),
+  stage: $("stage"),
+  avatarPane: $("avatar-pane"),
+  avatarPaneTitle: $("avatar-pane-title"),
+  avatarVideo: $("avatar-video"),
+  avatarLoading: $("avatar-loading"),
+  avatarLoadingText: $("avatar-loading-text"),
+  avatarMessage: $("avatar-message"),
+  avatarMessageText: $("avatar-message-text"),
+  btnAvatarRetry: $("btn-avatar-retry"),
+  avatarHiddenNote: $("avatar-hidden-note"),
+  avatarCaption: $("avatar-caption"),
 
-  activeDeckBadge: document.getElementById("active-deck-badge"),
-  studioHeading: document.getElementById("studio-heading"),
-  activeDifficulty: document.getElementById("active-difficulty"),
-  btnWatchReference: document.getElementById("btn-watch-reference"),
-  referenceDrawer: document.getElementById("reference-drawer"),
-  referenceMeta: document.getElementById("reference-meta"),
-  btnCloseReference: document.getElementById("btn-close-reference"),
-  referenceVideoWrap: document.getElementById("reference-video-wrap"),
-  referenceVideo: document.getElementById("reference-video"),
-  selectSignerAvatar: document.getElementById("select-signer-avatar"),
-  btnGenerateSigner: document.getElementById("btn-generate-signer"),
-  avatarPickerNote: document.getElementById("avatar-picker-note"),
-  referenceDemoNote: document.getElementById("reference-demo-note"),
-  btnJumpCachedAvatar: document.getElementById("btn-jump-cached-avatar"),
-  replayVideoBox: document.getElementById("replay-video-box"),
-  replayVideoTitle: document.getElementById("replay-video-title"),
-  replayVideo: document.getElementById("replay-video"),
-  tipPace: document.getElementById("tip-pace"),
-  tipFraming: document.getElementById("tip-framing"),
+  cameraPreview: $("camera-preview"),
+  recordedPreview: $("recorded-preview"),
+  cameraCaption: $("camera-caption"),
+  cameraPlaceholder: $("camera-placeholder"),
+  cameraPlaceholderText: $("camera-placeholder-text"),
+  btnEnableCamera: $("btn-enable-camera"),
+  countdownOverlay: $("countdown-overlay"),
+  recBadge: $("rec-badge"),
+  recTimer: $("rec-timer"),
 
-  modeBtns: Array.from(document.querySelectorAll(".mode-btn")),
-  panelSample: document.getElementById("panel-sample"),
-  panelWebcam: document.getElementById("panel-webcam"),
-  panelUpload: document.getElementById("panel-upload"),
+  btnReplayAvatar: $("btn-replay-avatar"),
+  btnLoop: $("btn-loop"),
+  speedBtns: Array.from(document.querySelectorAll(".speed-btn")),
+  btnHideAvatar: $("btn-hide-avatar"),
+  practiceNote: $("practice-note"),
 
-  sampleVideo: document.getElementById("sample-video"),
-  btnRunSample: document.getElementById("btn-run-sample"),
+  btnRecord: $("btn-record"),
+  btnStop: $("btn-stop"),
+  btnSample: $("btn-sample"),
+  sampleCredit: $("sample-credit"),
+  statusBanner: $("status-banner"),
 
-  webcamConsentCard: document.getElementById("webcam-consent-card"),
-  webcamConsentCheck: document.getElementById("webcam-consent-check"),
-  btnEnableCamera: document.getElementById("btn-enable-camera"),
-  webcamStageWrap: document.getElementById("webcam-stage-wrap"),
-  webcamPreview: document.getElementById("webcam-preview"),
-  recordedPreview: document.getElementById("recorded-preview"),
-  countdownOverlay: document.getElementById("countdown-overlay"),
-  recBadge: document.getElementById("rec-badge"),
-  recTimer: document.getElementById("rec-timer"),
-  btnStartRecord: document.getElementById("btn-start-record"),
-  btnStopRecord: document.getElementById("btn-stop-record"),
-  btnSubmitRecording: document.getElementById("btn-submit-recording"),
-  btnRetakeRecording: document.getElementById("btn-retake-recording"),
-  btnDisableCamera: document.getElementById("btn-disable-camera"),
-
-  videoFileInput: document.getElementById("video-file-input"),
-  uploadFileMeta: document.getElementById("upload-file-meta"),
-  uploadConsentCheck: document.getElementById("upload-consent-check"),
-  btnSubmitUpload: document.getElementById("btn-submit-upload"),
-
-  statusBanner: document.getElementById("status-banner"),
-  feedbackSection: document.getElementById("feedback-section"),
-  feedbackBadge: document.getElementById("feedback-badge"),
-  feedbackConfidence: document.getElementById("feedback-confidence"),
-  confidenceBarWrap: document.getElementById("confidence-bar-wrap"),
-  confidenceBarFill: document.getElementById("confidence-bar-fill"),
-  feedbackSummary: document.getElementById("feedback-summary"),
-  feedbackRecognized: document.getElementById("feedback-recognized"),
-  feedbackModelMeta: document.getElementById("feedback-model-meta"),
-  feedbackWordChips: document.getElementById("feedback-word-chips"),
-  feedbackExtraWords: document.getElementById("feedback-extra-words"),
-  segmentsWrap: document.getElementById("segments-wrap"),
-  segmentsList: document.getElementById("segments-list"),
-  btnNextPhrase: document.getElementById("btn-next-phrase"),
-
-  proxyModalBackdrop: document.getElementById("proxy-modal-backdrop"),
-  btnCloseModal: document.getElementById("btn-close-modal"),
-  inputProxyUrl: document.getElementById("input-proxy-url"),
-  inputJudgeCode: document.getElementById("input-judge-code"),
-  proxyTestResult: document.getElementById("proxy-test-result"),
-  btnTestProxy: document.getElementById("btn-test-proxy"),
-  btnSaveProxy: document.getElementById("btn-save-proxy"),
-  btnUseDemo: document.getElementById("btn-use-demo"),
+  results: $("results"),
+  resultsHeading: $("results-heading"),
+  resultsMessage: $("results-message"),
+  replayCompare: $("replay-compare"),
+  replayAvatarPane: $("replay-avatar-pane"),
+  replayAvatarVideo: $("replay-avatar-video"),
+  replayYouVideo: $("replay-you-video"),
+  replayYouLabel: $("replay-you-label"),
+  btnReplayBoth: $("btn-replay-both"),
+  resultTarget: $("result-target"),
+  resultRecognized: $("result-recognized"),
+  resultWords: $("result-words"),
+  btnTryAgain: $("btn-try-again"),
+  btnNext: $("btn-next"),
+  progressLine: $("progress-line"),
 };
 
+function isDemoMode() {
+  return !appState.proxyUrl;
+}
+
+function prefersReducedMotion() {
+  return Boolean(appState.preferences.reducedMotion) ||
+    (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function currentPhrase() {
+  if (customPhrase && activePhraseId === customPhrase.id) {
+    return { deck: { id: "custom", title: "My own words" }, phrase: customPhrase };
+  }
+  return findPhrase(activeDeckId, activePhraseId);
+}
+
+function currentAvatar() {
+  return getStoredAvatar(appState);
+}
+
+/* ---------------- Preferences / settings ---------------- */
+
 function applyPreferences() {
-  const { highContrast, largeText } = appState.preferences;
-  document.documentElement.classList.toggle("high-contrast", Boolean(highContrast));
-  document.documentElement.classList.toggle("large-text", Boolean(largeText));
-  el.btnHighContrast.setAttribute("aria-pressed", String(Boolean(highContrast)));
-  el.btnLargeText.setAttribute("aria-pressed", String(Boolean(largeText)));
+  const p = appState.preferences;
+  const root = document.documentElement;
+  root.classList.toggle("high-contrast", Boolean(p.highContrast));
+  root.classList.toggle("large-text", Boolean(p.largeText));
+  root.classList.toggle("reduced-motion", Boolean(p.reducedMotion));
+  el.setHighContrast.checked = Boolean(p.highContrast);
+  el.setLargeText.checked = Boolean(p.largeText);
+  el.setReducedMotion.checked = Boolean(p.reducedMotion);
+  el.setCaptions.checked = Boolean(p.captions);
+  el.setDemo.checked = isDemoMode();
+  updateCaptions();
 }
 
-function renderStats() {
-  const totalPhrases = PRACTICE_DECKS.reduce((sum, d) => sum + d.phrases.length, 0);
-  el.statMastered.textContent = `${appState.masteredIds.length} / ${totalPhrases}`;
-  el.statStreak.textContent = String(appState.streakDays || 0);
-  el.statAttempts.textContent = String(appState.totalAttempts || 0);
+function updateCaptions() {
+  const on = Boolean(appState.preferences.captions);
+  const { phrase } = currentPhrase();
+  el.avatarCaption.textContent = phrase.target;
+  el.avatarCaption.hidden = !on;
+  el.cameraCaption.hidden = !on;
 }
 
-function renderDeckTabs() {
-  el.deckTabs.innerHTML = "";
-  PRACTICE_DECKS.forEach((deck, index) => {
+let settingsReturnFocus = null;
+function openSettings() {
+  settingsReturnFocus = document.activeElement;
+  el.settingsBackdrop.hidden = false;
+  el.btnCloseSettings.focus();
+  refreshTechStatus();
+}
+function closeSettings() {
+  el.settingsBackdrop.hidden = true;
+  (settingsReturnFocus || el.btnSettings).focus();
+}
+
+async function refreshTechStatus() {
+  if (isDemoMode()) {
+    el.techStatus.textContent = "Demo / Sample Mode is on. Turn it off to use live signer videos and live checking.";
+    return;
+  }
+  el.techStatus.textContent = "Checking connection…";
+  const health = await checkProxyHealth(appState.proxyUrl);
+  if (health.ok && health.data?.configured) {
+    const left = health.data.limits?.global_daily_seconds_remaining;
+    el.techStatus.textContent = "Connected to the live Sign & Check service." +
+      (typeof left === "number" ? " Today's shared practice budget remaining: " + Math.round(left) + " seconds." : "");
+  } else {
+    el.techStatus.textContent = "Could not reach the live service right now (" + (health.reason || ("HTTP " + health.status)) + "). Try Sample Clip, or turn on Demo / Sample Mode.";
+  }
+}
+
+/* ---------------- Step 1: topics, cards, custom text ---------------- */
+
+function renderTopicPills() {
+  el.topicPills.innerHTML = "";
+  TOPIC_ORDER.forEach((topic) => {
+    if (!PRACTICE_DECKS.some((d) => d.id === topic.id)) return;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "deck-tab";
-    btn.setAttribute("role", "tab");
-    btn.setAttribute("aria-selected", String(deck.id === activeDeckId));
-    btn.setAttribute("tabindex", deck.id === activeDeckId ? "0" : "-1");
-    btn.textContent = deck.title;
+    btn.className = "topic-pill";
+    btn.textContent = topic.label;
+    btn.dataset.deck = topic.id;
+    btn.setAttribute("aria-pressed", String(topic.id === activeDeckId && !(customPhrase && activePhraseId === customPhrase.id)));
     btn.addEventListener("click", () => {
+      const deck = PRACTICE_DECKS.find((d) => d.id === topic.id);
       activeDeckId = deck.id;
       activePhraseId = deck.phrases[0].id;
-      renderDeckTabs();
-      renderPhraseList();
-      renderActivePhrase();
-      clearFeedback();
+      onPhraseChanged();
     });
-    btn.addEventListener("keydown", (ev) => {
-      if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
-        ev.preventDefault();
-        const dir = ev.key === "ArrowRight" ? 1 : -1;
-        const nextIdx = (index + dir + PRACTICE_DECKS.length) % PRACTICE_DECKS.length;
-        const nextDeck = PRACTICE_DECKS[nextIdx];
-        activeDeckId = nextDeck.id;
-        activePhraseId = nextDeck.phrases[0].id;
-        renderDeckTabs();
-        renderPhraseList();
-        renderActivePhrase();
-        clearFeedback();
-        el.deckTabs.children[nextIdx]?.focus();
-      }
-    });
-    el.deckTabs.appendChild(btn);
+    el.topicPills.appendChild(btn);
   });
 }
 
-function renderPhraseList() {
-  const { deck } = findPhrase(activeDeckId, activePhraseId);
-  el.deckDescription.textContent = deck.description;
-  el.phraseList.innerHTML = "";
-
-  deck.phrases.forEach((phrase) => {
-    const li = document.createElement("li");
+function renderPhraseCards() {
+  const deck = PRACTICE_DECKS.find((d) => d.id === activeDeckId) || PRACTICE_DECKS[0];
+  el.phraseCards.innerHTML = "";
+  const cards = deck.phrases.slice();
+  cards.forEach((phrase) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `phrase-item-btn${phrase.id === activePhraseId ? " active" : ""}`;
-    btn.setAttribute("aria-current", phrase.id === activePhraseId ? "true" : "false");
-
-    const title = document.createElement("span");
-    title.className = "phrase-item-text";
-    title.textContent = phrase.target;
-
-    const meta = document.createElement("span");
-    meta.className = "phrase-item-meta";
-
-    const diffTag = document.createElement("span");
-    diffTag.className = "tag";
-    diffTag.textContent = phrase.difficulty;
-    meta.appendChild(diffTag);
-
-    if (phrase.hasSampleClip) {
-      const sampleTag = document.createElement("span");
-      sampleTag.className = "tag tag-sample";
-      sampleTag.textContent = "Sample Clip";
-      meta.appendChild(sampleTag);
-    }
-
-    if (phrase.hasCachedAvatar) {
-      const avatarTag = document.createElement("span");
-      avatarTag.className = "tag tag-avatar";
-      avatarTag.textContent = "Avatar Ref";
-      meta.appendChild(avatarTag);
-    }
-
+    const active = phrase.id === activePhraseId;
+    btn.className = "phrase-card" + (active ? " active" : "");
+    btn.setAttribute("aria-pressed", String(active));
+    const text = document.createElement("span");
+    text.className = "phrase-card-text";
+    text.textContent = phrase.target;
+    btn.appendChild(text);
     if (appState.masteredIds.includes(phrase.id)) {
-      const masteredTag = document.createElement("span");
-      masteredTag.className = "tag tag-mastered";
-      masteredTag.textContent = "Mastered";
-      meta.appendChild(masteredTag);
+      const star = document.createElement("span");
+      star.className = "phrase-card-star";
+      star.textContent = "★ Learned";
+      btn.appendChild(star);
     }
-
-    btn.appendChild(title);
-    btn.appendChild(meta);
     btn.addEventListener("click", () => {
       activePhraseId = phrase.id;
-      renderPhraseList();
-      renderActivePhrase();
-      clearFeedback();
+      onPhraseChanged();
     });
-
-    li.appendChild(btn);
-    el.phraseList.appendChild(li);
+    el.phraseCards.appendChild(btn);
   });
+
+  if (customPhrase) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    const active = customPhrase.id === activePhraseId;
+    btn.className = "phrase-card phrase-card-custom" + (active ? " active" : "");
+    btn.setAttribute("aria-pressed", String(active));
+    btn.textContent = "My words: “" + customPhrase.target + "”";
+    btn.addEventListener("click", () => {
+      activePhraseId = customPhrase.id;
+      onPhraseChanged();
+    });
+    el.phraseCards.appendChild(btn);
+  }
 }
 
-function closeReferenceDrawer() {
-  el.referenceDrawer.hidden = true;
-  el.btnWatchReference.setAttribute("aria-expanded", "false");
-  try { el.referenceVideo.pause(); } catch {}
+function cleanCustomText(raw) {
+  return String(raw || "")
+    .replace(/[\u0000-\u001f<>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CUSTOM_MAX_CHARS);
+}
+
+function submitCustomText(ev) {
+  ev.preventDefault();
+  const text = cleanCustomText(el.customInput.value);
+  if (!text || !/[a-z0-9]/i.test(text)) {
+    showStatus("Type a word or phrase first, then press “Show Me How to Sign It”.", true);
+    el.customInput.focus();
+    return;
+  }
+  // If it matches a deck phrase, use that phrase (keeps its accepted answers).
+  for (const deck of PRACTICE_DECKS) {
+    const hit = deck.phrases.find((p) => p.target.toLowerCase().replace(/[^a-z0-9 ]/g, "") === text.toLowerCase().replace(/[^a-z0-9 ]/g, ""));
+    if (hit) {
+      activeDeckId = deck.id;
+      activePhraseId = hit.id;
+      onPhraseChanged();
+      scrollToPractice();
+      return;
+    }
+  }
+  customPhrase = {
+    id: "custom-" + Date.now(),
+    target: text,
+    acceptedVariants: [],
+    hint: text.slice(0, 200),
+    custom: true,
+  };
+  activePhraseId = customPhrase.id;
+  onPhraseChanged();
+  scrollToPractice();
+}
+
+function scrollToPractice() {
+  const target = $("step-2");
+  target.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+}
+
+function onPhraseChanged() {
+  if (isRecording) stopRecording({ discard: true });
+  renderTopicPills();
+  renderPhraseCards();
+  renderActivePhrase();
+  resetResults();
+  showCameraLive();
+  loadReference();
 }
 
 function renderActivePhrase() {
-  const { deck, phrase } = findPhrase(activeDeckId, activePhraseId);
-  el.activeDeckBadge.textContent = deck.title;
-  el.studioHeading.textContent = phrase.target;
-  el.activeDifficulty.textContent = phrase.difficulty;
-  el.tipPace.textContent = phrase.paceTip;
-  el.tipFraming.textContent = phrase.framingTip;
-  closeReferenceDrawer();
+  const { phrase } = currentPhrase();
+  el.activePhrase.textContent = phrase.target;
+  updateCaptions();
 }
 
-function showAvatarNote(message) {
-  el.avatarPickerNote.textContent = message;
-  el.avatarPickerNote.hidden = !message;
-}
+/* ---------------- Signer picker ---------------- */
 
-function syncAvatarPicker() {
-  const current = getStoredAvatar(appState);
-  if (el.selectSignerAvatar.value !== current) el.selectSignerAvatar.value = current;
-}
-
-async function openReferenceSign({ forceGenerate = false } = {}) {
-  const { phrase } = findPhrase(activeDeckId, activePhraseId);
-  const avatar = getStoredAvatar(appState);
-  syncAvatarPicker();
-  el.referenceDrawer.hidden = false;
-  el.btnWatchReference.setAttribute("aria-expanded", "true");
-  el.referenceVideoWrap.hidden = true;
-  el.referenceDemoNote.hidden = true;
-  showAvatarNote("");
-  try { el.referenceVideo.pause(); } catch {}
-
-  const action = forceGenerate && appState.proxyUrl
-    ? "generate"
-    : resolveReferenceAction({
-        phraseId: phrase.id,
-        avatar,
-        cachedRefs: CACHED_AVATAR_REFS,
-        sessionCache: sessionAvatarCache,
-        proxyUrl: appState.proxyUrl,
-      });
-  const cacheKey = `${phrase.id}:${avatar}`;
-
-  if (action === "cached") {
-    const cachedStatic = CACHED_AVATAR_REFS[phrase.id];
-    el.referenceMeta.textContent = `Verified Sign-Speak SLG Avatar · ${avatarLabel(avatar)} · Model: ${cachedStatic.model} · 720p · ${cachedStatic.durationSec}s`;
-    el.referenceVideo.src = cachedStatic.videoUrl;
-    el.referenceVideoWrap.hidden = false;
-    el.referenceVideo.play().catch(() => {});
-    return;
+function renderSignerChoices() {
+  const list = visibleAvatars({ upstreamIds: upstreamAvatarIds, failedIds: [...failedAvatars] });
+  let selected = currentAvatar();
+  if (!list.some((a) => a.id === selected)) {
+    selected = list[0].id;
+    appState = setPreferredAvatar(appState, selected);
   }
+  el.signerChoices.innerHTML = "";
+  list.forEach((av) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "signer-choice" + (av.id === selected ? " active" : "");
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", String(av.id === selected));
+    btn.dataset.avatar = av.id;
+    btn.title = av.label;
+    const img = document.createElement("img");
+    img.src = avatarThumb(av.id);
+    img.alt = "";
+    img.width = 56;
+    img.height = 40;
+    img.loading = "lazy";
+    const label = document.createElement("span");
+    label.textContent = av.shortLabel;
+    btn.appendChild(img);
+    btn.appendChild(label);
+    btn.addEventListener("click", () => {
+      if (currentAvatar() === av.id) return;
+      appState = setPreferredAvatar(appState, av.id);
+      renderSignerChoices();
+      loadReference();
+    });
+    el.signerChoices.appendChild(btn);
+  });
+  el.avatarPaneTitle.textContent = "Signer: " + avatarShortLabel(selected);
+}
 
-  if (action === "session") {
-    const cachedLive = sessionAvatarCache.get(cacheKey);
-    el.referenceMeta.textContent = `Generated via Sign-Speak SLG · ${avatarLabel(avatar)} · Model: ${cachedLive.model}`;
-    el.referenceVideo.src = cachedLive.url;
-    el.referenceVideoWrap.hidden = false;
-    el.referenceVideo.play().catch(() => {});
-    return;
-  }
-
-  if (action === "demo_note") {
-    const cachedForPhrase = CACHED_AVATAR_REFS[phrase.id];
-    if (avatar !== "default-female") {
-      el.referenceMeta.textContent = `Demo Mode · ${avatarLabel(avatar)} selected`;
-      showAvatarNote(
-        `${avatarLabel(avatar)} needs the live proxy. Live avatar generation for all 5 Sign-Speak signers activates automatically once the Cloudflare Worker proxy is connected. For now, choose "Female signer (default)" to watch our verified cached clip of "Hello, nice to meet you."`,
-      );
-    } else {
-      el.referenceMeta.textContent = "Demo Mode — connect the Cloudflare Worker proxy to generate any phrase live.";
+async function loadUpstreamAvatars() {
+  if (isDemoMode()) return;
+  try {
+    const res = await fetch(appState.proxyUrl.replace(/\/+$/, "") + "/api/avatars", { method: "GET" });
+    if (!res.ok) return;
+    const data = await res.json();
+    const ids = Array.isArray(data?.data) ? data.data.map((a) => a && a.id).filter((x) => typeof x === "string") : [];
+    if (ids.length > 0) {
+      upstreamAvatarIds = ids;
+      renderSignerChoices();
     }
-    el.referenceDemoNote.hidden = false;
+  } catch {
+    // Keep the verified built-in list.
+  }
+}
+
+/* ---------------- Reference avatar video ---------------- */
+
+function showAvatarLoading(message) {
+  el.avatarLoadingText.textContent = message || "Getting the sign ready…";
+  el.avatarLoading.hidden = false;
+  el.avatarMessage.hidden = true;
+}
+function hideAvatarLoading() {
+  el.avatarLoading.hidden = true;
+}
+function showAvatarMessage(message, { retry = false } = {}) {
+  hideAvatarLoading();
+  el.avatarMessageText.textContent = message;
+  el.btnAvatarRetry.hidden = !retry;
+  el.avatarMessage.hidden = false;
+}
+
+function setAvatarVideoSource(url) {
+  const v = el.avatarVideo;
+  try { v.pause(); } catch {}
+  // Force a real reload so switching signers always swaps the picture.
+  v.removeAttribute("src");
+  v.load();
+  v.src = url;
+  v.loop = loopOn;
+  v.load();
+  v.playbackRate = speed;
+  currentReferenceUrl = url;
+  const playNow = () => {
+    v.playbackRate = speed;
+    v.play().catch(() => {});
+  };
+  if (v.readyState >= 1) playNow();
+  else v.addEventListener("loadedmetadata", playNow, { once: true });
+}
+
+async function loadReference({ force = false } = {}) {
+  const token = ++referenceToken;
+  const { phrase } = currentPhrase();
+  const avatar = currentAvatar();
+  const key = cacheKey(phrase.target, avatar);
+  el.avatarMessage.hidden = true;
+
+  const source = force && !isDemoMode()
+    ? "generate"
+    : resolveReferenceSource({
+        phraseId: phrase.id,
+        text: phrase.target,
+        avatar,
+        demoMode: isDemoMode(),
+        sessionCache: sessionAvatarCache,
+      });
+
+  if (source === "demo_clip") {
+    hideAvatarLoading();
+    setAvatarVideoSource(DEMO_HELLO_CLIPS[avatar] || DEMO_HELLO_CLIPS[DEFAULT_AVATAR_ID]);
+    el.practiceNote.textContent = "Demo / Sample Mode: showing the saved signer clip. Turn it off in Settings for live signer videos of any word.";
     return;
   }
 
-  el.referenceMeta.textContent = `Generating reference with ${avatarLabel(avatar)}… (usually 3–8 seconds)`;
+  if (source === "demo_unavailable") {
+    hideAvatarLoading();
+    currentReferenceUrl = null;
+    showAvatarMessage("Demo / Sample Mode only has saved signer clips for “Hello, nice to meet you.” Turn off Demo Mode in Settings to see the signer for this one.");
+    return;
+  }
+
+  if (source === "session") {
+    hideAvatarLoading();
+    setAvatarVideoSource(sessionAvatarCache.get(key).url);
+    return;
+  }
+
+  showAvatarLoading("Getting the sign ready for " + avatarShortLabel(avatar) + "…");
   try {
     const gen = await generateReferenceSignViaProxy({
       baseUrl: appState.proxyUrl,
       text: phrase.target,
       avatar,
-      judgeCode: judgeCodeSession,
     });
-    if (gen?.output?.url) {
-      sessionAvatarCache.set(cacheKey, { url: gen.output.url, model: gen.model || "slg.3.sm" });
-      el.referenceMeta.textContent = `Generated live via Sign-Speak · ${avatarLabel(gen.avatar || avatar)} · Model: ${gen.model || "slg.3.sm"}`;
-      el.referenceVideo.src = gen.output.url;
-      el.referenceVideoWrap.hidden = false;
-      el.referenceVideo.play().catch(() => {});
-    } else {
-      el.referenceMeta.textContent = "Avatar generation is still processing. Please try again in a moment.";
+    if (token !== referenceToken) return; // a newer request replaced this one
+    const check = validateGeneration(gen, avatar);
+    if (!check.ok) {
+      throw new Error(check.reason === "avatar_mismatch"
+        ? "The signing service returned a different signer than the one you picked."
+        : "The signer video was not ready.");
     }
+    sessionAvatarCache.set(key, { url: check.url, avatar });
+    hideAvatarLoading();
+    setAvatarVideoSource(check.url);
+    el.practiceNote.textContent = "Copy the signer. Slow it down or loop it as many times as you like.";
   } catch (err) {
-    el.referenceMeta.textContent = err?.message || "Could not generate reference sign.";
+    if (token !== referenceToken) return;
+    const msg = err?.message || "Could not load the signer video.";
+    showAvatarMessage(msg.replace(/[.\s]*$/, "") + ". Press Try Again, or pick another signer.", { retry: true });
   }
 }
 
-function setMode(mode) {
-  activeMode = mode;
-  el.modeBtns.forEach((btn) => {
-    const isCurrent = btn.dataset.mode === mode;
-    btn.classList.toggle("active", isCurrent);
-    btn.setAttribute("aria-pressed", String(isCurrent));
-  });
-  el.panelSample.hidden = mode !== "sample";
-  el.panelWebcam.hidden = mode !== "webcam";
-  el.panelUpload.hidden = mode !== "upload";
-  hideStatus();
+function restartAvatar({ play = true } = {}) {
+  const v = el.avatarVideo;
+  if (!currentReferenceUrl) return;
+  try {
+    v.currentTime = 0;
+    v.playbackRate = speed;
+    if (play) v.play().catch(() => {});
+  } catch {}
 }
+
+function syncAvatarControls() {
+  el.btnLoop.setAttribute("aria-pressed", String(loopOn));
+  el.btnLoop.textContent = "Loop: " + (loopOn ? "On" : "Off");
+  el.avatarVideo.loop = loopOn;
+  el.speedBtns.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === speed)));
+  el.avatarVideo.playbackRate = speed;
+  el.btnHideAvatar.setAttribute("aria-pressed", String(avatarHidden));
+  el.btnHideAvatar.textContent = avatarHidden ? "Show avatar" : "Hide avatar (test from memory)";
+  el.avatarVideo.style.visibility = avatarHidden ? "hidden" : "visible";
+  el.avatarHiddenNote.hidden = !avatarHidden;
+  el.stage.classList.toggle("avatar-hidden", avatarHidden);
+}
+
+/* ---------------- Camera & recording ---------------- */
 
 function showStatus(message, isError = false) {
   el.statusBanner.textContent = message;
   el.statusBanner.classList.toggle("error", isError);
   el.statusBanner.hidden = false;
 }
-
 function hideStatus() {
   el.statusBanner.hidden = true;
 }
 
-function clearFeedback() {
-  el.feedbackSection.hidden = true;
-  hideStatus();
-}
-
-function renderFeedback(apiResult, { sourceLabel = "Sign-Speak IRIS 5", replayUrl = null, replayTitle = "Your Signed Clip Replay" } = {}) {
-  const { phrase } = findPhrase(activeDeckId, activePhraseId);
-  const evaluation = evaluateAttempt({
-    target: phrase.target,
-    acceptedVariants: phrase.acceptedVariants,
-    recognizedText: apiResult.text,
-    confidence: apiResult.confidence,
-  });
-
-  appState = recordPracticeAttempt(appState, {
-    phraseId: phrase.id,
-    matched: evaluation.outcome === "matched",
-  });
-  renderStats();
-  renderPhraseList();
-
-  el.feedbackBadge.textContent = evaluation.headline;
-  el.feedbackBadge.className = `outcome-badge ${evaluation.outcome}`;
-
-  const confPct = evaluation.confidence !== null ? Math.round(evaluation.confidence * 1000) / 10 : 0;
-  el.feedbackConfidence.textContent = evaluation.confidence !== null ? `${confPct}%` : "N/A";
-  el.confidenceBarWrap.setAttribute("aria-valuenow", String(Math.round(confPct)));
-  el.confidenceBarFill.style.width = `${Math.min(100, Math.max(0, confPct))}%`;
-
-  el.feedbackSummary.textContent = evaluation.summary;
-  el.feedbackRecognized.textContent = evaluation.recognizedText || "(No text returned)";
-  const secStr = apiResult.usage?.input_seconds ? ` · ${apiResult.usage.input_seconds.toFixed(1)}s clip` : "";
-  el.feedbackModelMeta.textContent = `${sourceLabel} · Model: ${apiResult.model || "iris.5.glance"}${secStr}`;
-
-  // Word-level comparison chips
-  el.feedbackWordChips.innerHTML = "";
-  evaluation.comparison.targetDiff.forEach((tok) => {
-    const chip = document.createElement("span");
-    chip.className = `word-chip ${tok.status}`;
-    chip.textContent = tok.word;
-    chip.title =
-      tok.status === "matched"
-        ? "Matched in recognized text"
-        : tok.status === "optional"
-          ? "Optional article"
-          : "Not heard in recognized English";
-    el.feedbackWordChips.appendChild(chip);
-  });
-
-  if (evaluation.comparison.extraWords.length > 0) {
-    el.feedbackExtraWords.textContent = `Additional words recognized: ${evaluation.comparison.extraWords.join(", ")}`;
-    el.feedbackExtraWords.hidden = false;
-  } else {
-    el.feedbackExtraWords.hidden = true;
-  }
-
-  // Timed segments
-  if (Array.isArray(apiResult.segments) && apiResult.segments.length > 0) {
-    el.segmentsList.innerHTML = "";
-    apiResult.segments.forEach((seg) => {
-      const li = document.createElement("li");
-      const time = document.createElement("span");
-      time.className = "seg-time";
-      time.textContent = `${Number(seg.start).toFixed(2)}s – ${Number(seg.end).toFixed(2)}s`;
-      const txt = document.createElement("span");
-      txt.textContent = seg.text;
-      li.appendChild(time);
-      li.appendChild(txt);
-      el.segmentsList.appendChild(li);
-    });
-    el.segmentsWrap.hidden = false;
-  } else {
-    el.segmentsWrap.hidden = true;
-  }
-
-  if (replayUrl) {
-    el.replayVideoTitle.textContent = replayTitle;
-    el.replayVideo.src = replayUrl;
-    el.replayVideoBox.hidden = false;
-  } else {
-    el.replayVideoBox.hidden = true;
-  }
-
-  el.feedbackSection.hidden = false;
-}
-
-function runSampleClipCheck() {
-  activeDeckId = SAMPLE_CLIP_FIXTURE.deckId;
-  activePhraseId = SAMPLE_CLIP_FIXTURE.phraseId;
-  renderDeckTabs();
-  renderPhraseList();
-  renderActivePhrase();
-  setMode("sample");
-
-  try {
-    el.sampleVideo.currentTime = 0;
-    el.sampleVideo.play().catch(() => {});
-  } catch {
-    // Ignore autoplay restrictions
-  }
-
-  showStatus("Loaded verified Sign-Speak IRIS 5 translation for the CC BY 3.0 sample clip.");
-  renderFeedback(SAMPLE_CLIP_FIXTURE.realSignSpeakResult, {
-    sourceLabel: "Verified Sign-Speak IRIS 5 Sample Output",
-    replayUrl: SAMPLE_CLIP_FIXTURE.videoUrl,
-    replayTitle: "Sample Clip Replay (CC BY 3.0)",
-  });
-}
-
-// Webcam Recording Flow
 async function enableCamera() {
   if (!navigator.mediaDevices?.getUserMedia) {
-    showStatus("Camera access is not available in this browser. Try Upload Video or Sample Clip mode.", true);
-    return;
+    showStatus("This browser cannot use a camera. You can still press “Try Sample Clip”.", true);
+    return false;
   }
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-    el.webcamPreview.srcObject = mediaStream;
-    el.webcamConsentCard.hidden = true;
-    el.webcamStageWrap.hidden = false;
-    el.webcamPreview.hidden = false;
-    el.recordedPreview.hidden = true;
-    el.btnStartRecord.hidden = false;
-    el.btnStopRecord.hidden = true;
-    el.btnSubmitRecording.hidden = true;
-    el.btnRetakeRecording.hidden = true;
+    mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 } }, audio: false });
+    el.cameraPreview.srcObject = mediaStream;
+    el.cameraPlaceholder.hidden = true;
+    el.cameraPreview.hidden = false;
     hideStatus();
+    return true;
   } catch (err) {
-    showStatus(`Could not access camera: ${err?.message || "Permission denied"}. You can still use Sample Clip or Upload Video.`, true);
+    showStatus("Could not turn on the camera (" + (err?.message || "permission denied") + "). You can still press “Try Sample Clip”.", true);
+    return false;
   }
 }
 
-function disableCamera() {
-  if (recordTimerId) {
-    clearInterval(recordTimerId);
-    recordTimerId = null;
-  }
-  if (mediaRecorder && mediaRecorder.state === "recording") {
-    mediaRecorder.stop();
-  }
-  if (mediaStream) {
-    mediaStream.getTracks().forEach((t) => t.stop());
-    mediaStream = null;
-  }
-  el.webcamPreview.srcObject = null;
-  el.webcamStageWrap.hidden = true;
-  el.webcamConsentCard.hidden = false;
-}
-
-async function startCountdownAndRecord() {
+function showCameraLive() {
   if (!mediaStream) return;
-  el.btnStartRecord.disabled = true;
+  el.recordedPreview.hidden = true;
+  el.cameraPreview.hidden = false;
+}
+
+async function startRecordingFlow() {
+  if (isRecording) return;
+  resetResults();
+  if (!mediaStream) {
+    const ok = await enableCamera();
+    if (!ok) return;
+  }
+  showCameraLive();
+  el.btnRecord.disabled = true;
+
+  // 3-2-1 countdown
   el.countdownOverlay.hidden = false;
-  for (const step of ["3", "2", "1"]) {
+  const stepMs = prefersReducedMotion() ? 600 : 750;
+  for (const step of ["3", "2", "1", "Go!"]) {
     el.countdownOverlay.textContent = step;
-    await new Promise((r) => setTimeout(r, 750));
+    await new Promise((r) => setTimeout(r, step === "Go!" ? 450 : stepMs));
   }
   el.countdownOverlay.hidden = true;
-  el.btnStartRecord.disabled = false;
+  el.btnRecord.disabled = false;
 
   recordedChunks = [];
   recordedBlob = null;
   const mimeCandidates = ["video/webm;codecs=vp8", "video/webm", "video/mp4"];
   const mimeType = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
-
-  mediaRecorder = new MediaRecorder(mediaStream, mimeType ? { mimeType } : undefined);
+  try {
+    mediaRecorder = new MediaRecorder(mediaStream, mimeType ? { mimeType } : undefined);
+  } catch (err) {
+    showStatus("Recording is not supported in this browser. Try “Try Sample Clip”.", true);
+    return;
+  }
   const startTime = performance.now();
 
   mediaRecorder.ondataavailable = (ev) => {
     if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
   };
-
   mediaRecorder.onstop = () => {
-    if (recordTimerId) {
-      clearInterval(recordTimerId);
-      recordTimerId = null;
-    }
+    isRecording = false;
+    if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
     el.recBadge.hidden = true;
+    el.btnStop.hidden = true;
+    el.btnRecord.hidden = false;
+    if (mediaRecorder.__discard) return;
     recordedDuration = Math.max(0.5, (performance.now() - startTime) / 1000);
     recordedBlob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || "video/webm" });
     el.recordedPreview.src = URL.createObjectURL(recordedBlob);
-    el.webcamPreview.hidden = true;
+    el.cameraPreview.hidden = true;
     el.recordedPreview.hidden = false;
-    el.btnStartRecord.hidden = true;
-    el.btnStopRecord.hidden = true;
-    el.btnSubmitRecording.hidden = false;
-    el.btnRetakeRecording.hidden = false;
-    showStatus(`Clip recorded (${recordedDuration.toFixed(1)}s). Review it above, then click Check My Signing.`);
+    checkRecording();
   };
 
   mediaRecorder.start();
-  el.btnStartRecord.hidden = true;
-  el.btnStopRecord.hidden = false;
+  isRecording = true;
+  // Copy & Sign Along: restart the signer in sync with the recording.
+  el.avatarVideo.loop = loopOn;
+  restartAvatar();
+  el.btnRecord.hidden = true;
+  el.btnStop.hidden = false;
   el.recBadge.hidden = false;
   el.recTimer.textContent = "0.0s";
+  el.practiceNote.textContent = "Sign along with the signer now!";
 
   recordTimerId = setInterval(() => {
     const elapsed = (performance.now() - startTime) / 1000;
-    el.recTimer.textContent = `${elapsed.toFixed(1)}s`;
-    if (elapsed >= MAX_RECORD_SECONDS && mediaRecorder?.state === "recording") {
-      mediaRecorder.stop();
-    }
+    el.recTimer.textContent = elapsed.toFixed(1) + "s";
+    if (elapsed >= MAX_RECORD_SECONDS && mediaRecorder?.state === "recording") mediaRecorder.stop();
   }, 150);
 }
 
-async function submitClipToProxy(blob, filename, durationSeconds) {
-  const { phrase } = findPhrase(activeDeckId, activePhraseId);
-  showStatus("Uploading clip to Sign-Speak IRIS 5 and checking your signing… (usually 10–25 seconds)");
+function stopRecording({ discard = false } = {}) {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    mediaRecorder.__discard = discard;
+    mediaRecorder.stop();
+  }
+}
+
+async function checkRecording() {
+  if (!recordedBlob) return;
+  const { phrase } = currentPhrase();
+  if (isDemoMode()) {
+    showStatus("Demo / Sample Mode is on, so your recording was not sent for checking. Turn off Demo Mode in Settings to check your own signs, or press “Try Sample Clip”.", false);
+    showLocalReplayOnly(recordedBlob);
+    return;
+  }
+  showStatus("Checking your sign… this usually takes 10–25 seconds.");
   try {
     const result = await translateClipViaProxy({
       baseUrl: appState.proxyUrl,
-      blob,
-      filename,
-      durationSeconds,
+      blob: recordedBlob,
+      filename: "my-sign.webm",
+      durationSeconds: recordedDuration,
       hint: phrase.hint,
-      judgeCode: judgeCodeSession,
     });
     hideStatus();
     if (lastReplayObjectUrl) URL.revokeObjectURL(lastReplayObjectUrl);
-    lastReplayObjectUrl = URL.createObjectURL(blob);
-    renderFeedback(result, {
-      sourceLabel: "Live Sign-Speak IRIS 5",
-      replayUrl: lastReplayObjectUrl,
-      replayTitle: "Your Signed Clip Replay",
-    });
+    lastReplayObjectUrl = URL.createObjectURL(recordedBlob);
+    renderResults(result, { replayUrl: lastReplayObjectUrl, youLabel: "You" });
   } catch (err) {
-    showStatus(err?.message || "Could not complete translation.", true);
+    showStatus((err?.message || "Could not check your sign.") + " Press Record to try again.", true);
   }
 }
 
-// Upload Mode helpers
-function updateUploadButton() {
-  const file = el.videoFileInput.files?.[0];
-  const validSize = file && file.size <= MAX_UPLOAD_BYTES;
-  el.btnSubmitUpload.disabled = !(file && validSize && el.uploadConsentCheck.checked);
+function showLocalReplayOnly(blob) {
+  if (lastReplayObjectUrl) URL.revokeObjectURL(lastReplayObjectUrl);
+  lastReplayObjectUrl = URL.createObjectURL(blob);
+  el.results.hidden = false;
+  el.resultsHeading.textContent = "Your recording is ready";
+  el.resultsHeading.className = "results-heading neutral";
+  el.resultsMessage.textContent = "Watch yourself next to the signer and compare.";
+  setupReplay(lastReplayObjectUrl, "You");
+  const { phrase } = currentPhrase();
+  el.resultTarget.textContent = phrase.target;
+  el.resultRecognized.textContent = "(Not checked in Demo / Sample Mode)";
+  el.resultWords.innerHTML = "";
+  el.results.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
 }
 
-// Proxy Modal
-async function refreshProxyBadge() {
-  if (!appState.proxyUrl) {
-    el.proxyStatusDot.classList.remove("connected");
-    el.proxyStatusLabel.textContent = "Demo Mode";
-    return;
-  }
-  const health = await checkProxyHealth(appState.proxyUrl);
-  if (health.ok && health.data?.configured) {
-    el.proxyStatusDot.classList.add("connected");
-    el.proxyStatusLabel.textContent = "Live Proxy";
-  } else {
-    el.proxyStatusDot.classList.remove("connected");
-    el.proxyStatusLabel.textContent = "Proxy Offline";
-  }
-}
+/* ---------------- Sample clip ---------------- */
 
-function openProxyModal() {
-  el.inputProxyUrl.value = appState.proxyUrl || "";
-  el.inputJudgeCode.value = judgeCodeSession || "";
-  el.proxyTestResult.textContent = "";
-  el.proxyModalBackdrop.hidden = false;
-  el.inputProxyUrl.focus();
-}
-
-function closeProxyModal() {
-  el.proxyModalBackdrop.hidden = true;
-  el.btnProxySettings.focus();
-}
-
-// Event Wiring
-el.btnHighContrast.addEventListener("click", () => {
-  appState.preferences.highContrast = !appState.preferences.highContrast;
-  saveState(appState);
-  applyPreferences();
-});
-
-el.btnLargeText.addEventListener("click", () => {
-  appState.preferences.largeText = !appState.preferences.largeText;
-  saveState(appState);
-  applyPreferences();
-});
-
-el.btnInstantSample.addEventListener("click", runSampleClipCheck);
-el.btnWatchReference.addEventListener("click", () => {
-  if (!el.referenceDrawer.hidden) closeReferenceDrawer();
-  else openReferenceSign();
-});
-el.btnCloseReference.addEventListener("click", closeReferenceDrawer);
-el.btnJumpCachedAvatar.addEventListener("click", () => {
-  appState = setPreferredAvatar(appState, "default-female");
-  activeDeckId = "everyday-greetings";
-  activePhraseId = "greet-hello-meet";
-  renderDeckTabs();
-  renderPhraseList();
+function runSampleClip() {
+  if (isRecording) stopRecording({ discard: true });
+  const deck = PRACTICE_DECKS.find((d) => d.id === SAMPLE_CLIP_FIXTURE.deckId);
+  activeDeckId = deck.id;
+  activePhraseId = SAMPLE_CLIP_FIXTURE.phraseId;
+  renderTopicPills();
+  renderPhraseCards();
   renderActivePhrase();
-  clearFeedback();
-  openReferenceSign();
-});
-el.btnRunSample.addEventListener("click", runSampleClipCheck);
-
-el.modeBtns.forEach((btn) => {
-  btn.addEventListener("click", () => setMode(btn.dataset.mode));
-});
-
-el.webcamConsentCheck.addEventListener("change", () => {
-  el.btnEnableCamera.disabled = !el.webcamConsentCheck.checked;
-});
-el.btnEnableCamera.addEventListener("click", enableCamera);
-el.btnDisableCamera.addEventListener("click", disableCamera);
-el.btnStartRecord.addEventListener("click", startCountdownAndRecord);
-el.btnStopRecord.addEventListener("click", () => {
-  if (mediaRecorder?.state === "recording") mediaRecorder.stop();
-});
-el.btnRetakeRecording.addEventListener("click", () => {
-  el.recordedPreview.hidden = true;
-  el.webcamPreview.hidden = false;
-  el.btnStartRecord.hidden = false;
-  el.btnSubmitRecording.hidden = true;
-  el.btnRetakeRecording.hidden = true;
+  loadReference();
+  el.sampleCredit.hidden = false;
   hideStatus();
-});
-el.btnSubmitRecording.addEventListener("click", () => {
-  if (recordedBlob) {
-    submitClipToProxy(recordedBlob, "webcam-practice.webm", recordedDuration);
-  }
-});
+  renderResults(SAMPLE_CLIP_FIXTURE.realSignSpeakResult, {
+    replayUrl: SAMPLE_CLIP_FIXTURE.videoUrl,
+    youLabel: "Sample signer",
+    sample: true,
+  });
+}
 
-el.videoFileInput.addEventListener("change", () => {
-  const file = el.videoFileInput.files?.[0];
-  if (!file) {
-    el.uploadFileMeta.textContent = "";
-  } else if (file.size > MAX_UPLOAD_BYTES) {
-    el.uploadFileMeta.textContent = `File is ${(file.size / (1024 * 1024)).toFixed(1)} MB — please pick a clip under 5 MB.`;
+/* ---------------- Results ---------------- */
+
+function resetResults() {
+  el.results.hidden = true;
+  el.sampleCredit.hidden = true;
+  hideStatus();
+  try { el.replayAvatarVideo.pause(); el.replayYouVideo.pause(); } catch {}
+}
+
+function setupReplay(youUrl, youLabel) {
+  el.replayYouLabel.textContent = youLabel;
+  el.replayYouVideo.src = youUrl;
+  if (currentReferenceUrl) {
+    el.replayAvatarVideo.src = currentReferenceUrl;
+    el.replayAvatarPane.hidden = false;
+    el.replayCompare.classList.remove("single");
   } else {
-    el.uploadFileMeta.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(0)} KB)`;
+    el.replayAvatarPane.hidden = true;
+    el.replayCompare.classList.add("single");
   }
-  updateUploadButton();
-});
-el.uploadConsentCheck.addEventListener("change", updateUploadButton);
-el.btnSubmitUpload.addEventListener("click", () => {
-  const file = el.videoFileInput.files?.[0];
-  if (file) submitClipToProxy(file, file.name, null);
-});
+}
 
-el.btnNextPhrase.addEventListener("click", () => {
-  const { deck } = findPhrase(activeDeckId, activePhraseId);
-  const idx = deck.phrases.findIndex((p) => p.id === activePhraseId);
-  const nextPhrase = deck.phrases[(idx + 1) % deck.phrases.length];
-  activePhraseId = nextPhrase.id;
-  renderPhraseList();
-  renderActivePhrase();
-  clearFeedback();
-});
+function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false } = {}) {
+  const { phrase } = currentPhrase();
+  const evaluation = evaluateAttempt({
+    target: phrase.target,
+    acceptedVariants: phrase.acceptedVariants || [],
+    recognizedText: apiResult.text,
+    confidence: apiResult.confidence,
+  });
 
-el.btnProxySettings.addEventListener("click", openProxyModal);
-el.btnCloseModal.addEventListener("click", closeProxyModal);
-el.proxyModalBackdrop.addEventListener("click", (ev) => {
-  if (ev.target === el.proxyModalBackdrop) closeProxyModal();
-});
+  if (!sample) {
+    appState = recordPracticeAttempt(appState, { phraseId: phrase.id, matched: evaluation.outcome === "matched" });
+    renderPhraseCards();
+  }
+
+  let heading;
+  let message;
+  if (evaluation.outcome === "matched") {
+    heading = "Great job! Your sign was understood. 🎉";
+    message = "The sign checker understood “" + phrase.target + "”. Keep going!";
+  } else if (evaluation.outcome === "unclear") {
+    heading = "Good try! Let’s look together.";
+    message = "The sign checker wasn’t sure this time. Watch the signer again, go slowly, and keep your hands and face in view.";
+  } else {
+    heading = "Nice effort! Let’s practice once more.";
+    message = "The sign checker understood something different. Watch the signer side by side with your video and copy it again.";
+  }
+  if (sample) {
+    heading = evaluation.outcome === "matched" ? "Sample checked: understood! 🎉" : "Sample checked";
+    message = "This is the sample clip being checked, so you can see how feedback looks.";
+  }
+  el.resultsHeading.textContent = heading;
+  el.resultsHeading.className = "results-heading " + evaluation.outcome;
+  el.resultsMessage.textContent = message;
+
+  el.resultTarget.textContent = phrase.target;
+  el.resultRecognized.textContent = evaluation.recognizedText || "(Nothing recognized)";
+
+  el.resultWords.innerHTML = "";
+  evaluation.comparison.targetDiff.forEach((tok) => {
+    const chip = document.createElement("span");
+    chip.className = "word-chip " + tok.status;
+    chip.textContent = tok.word;
+    el.resultWords.appendChild(chip);
+  });
+
+  setupReplay(replayUrl, youLabel);
+
+  const total = PRACTICE_DECKS.reduce((s, d) => s + d.phrases.length, 0);
+  el.progressLine.textContent = "Words learned so far: " + appState.masteredIds.length + " of " + total + ".";
+
+  el.results.hidden = false;
+  el.results.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
+}
+
+function playBothReplays() {
+  [el.replayAvatarVideo, el.replayYouVideo].forEach((v) => {
+    if (v.hidden || v.closest("[hidden]")) return;
+    try { v.currentTime = 0; v.playbackRate = speed; v.play().catch(() => {}); } catch {}
+  });
+}
+
+function nextPhrase() {
+  if (customPhrase && activePhraseId === customPhrase.id) {
+    activeDeckId = "everyday-greetings";
+    activePhraseId = "greet-hello-meet";
+  } else {
+    const deck = PRACTICE_DECKS.find((d) => d.id === activeDeckId) || PRACTICE_DECKS[0];
+    const idx = deck.phrases.findIndex((p) => p.id === activePhraseId);
+    if (idx >= 0 && idx < deck.phrases.length - 1) {
+      activePhraseId = deck.phrases[idx + 1].id;
+    } else {
+      const order = TOPIC_ORDER.map((t) => t.id);
+      const nextTopic = order[(order.indexOf(deck.id) + 1) % order.length];
+      activeDeckId = nextTopic;
+      activePhraseId = PRACTICE_DECKS.find((d) => d.id === nextTopic).phrases[0].id;
+    }
+  }
+  onPhraseChanged();
+  scrollToPractice();
+}
+
+/* ---------------- Events ---------------- */
+
+el.btnSettings.addEventListener("click", openSettings);
+el.btnCloseSettings.addEventListener("click", closeSettings);
+el.settingsBackdrop.addEventListener("click", (ev) => { if (ev.target === el.settingsBackdrop) closeSettings(); });
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && !el.proxyModalBackdrop.hidden) closeProxyModal();
+  if (ev.key === "Escape" && !el.settingsBackdrop.hidden) closeSettings();
 });
 
-el.btnTestProxy.addEventListener("click", async () => {
-  const url = el.inputProxyUrl.value.trim();
-  el.proxyTestResult.textContent = "Testing connection…";
-  const res = await checkProxyHealth(url);
-  if (res.ok) {
-    el.proxyTestResult.textContent = `Connected! Model: ${res.data.model} · Daily budget remaining: ${res.data.limits?.global_daily_seconds_remaining ?? "?"}s`;
+el.setHighContrast.addEventListener("change", () => { appState.preferences.highContrast = el.setHighContrast.checked; saveState(appState); applyPreferences(); });
+el.setLargeText.addEventListener("change", () => { appState.preferences.largeText = el.setLargeText.checked; saveState(appState); applyPreferences(); });
+el.setReducedMotion.addEventListener("change", () => { appState.preferences.reducedMotion = el.setReducedMotion.checked; saveState(appState); applyPreferences(); });
+el.setCaptions.addEventListener("change", () => { appState.preferences.captions = el.setCaptions.checked; saveState(appState); applyPreferences(); });
+el.setDemo.addEventListener("change", () => {
+  if (el.setDemo.checked) {
+    appState.proxyUrl = "";
+    saveState({ ...appState, proxyUrl: DEMO_MODE_SENTINEL });
   } else {
-    el.proxyTestResult.textContent = `Could not reach proxy (${res.reason || res.status}). Sample Clip mode still works offline.`;
+    appState.proxyUrl = DEFAULT_PROXY_URL;
+    saveState(appState);
+    loadUpstreamAvatars();
+  }
+  applyPreferences();
+  refreshTechStatus();
+  sessionAvatarCache.clear();
+  loadReference();
+});
+
+el.customForm.addEventListener("submit", submitCustomText);
+
+el.btnReplayAvatar.addEventListener("click", () => restartAvatar());
+el.btnLoop.addEventListener("click", () => { loopOn = !loopOn; syncAvatarControls(); });
+el.speedBtns.forEach((b) => b.addEventListener("click", () => { speed = Number(b.dataset.speed) || 1; syncAvatarControls(); }));
+el.btnHideAvatar.addEventListener("click", () => { avatarHidden = !avatarHidden; syncAvatarControls(); });
+el.btnAvatarRetry.addEventListener("click", () => loadReference({ force: true }));
+el.avatarVideo.addEventListener("error", () => {
+  if (currentReferenceUrl && el.avatarVideo.getAttribute("src") && !isDemoMode()) {
+    showAvatarMessage("The signer video could not play. Press Try Again.", { retry: true });
   }
 });
 
-el.btnUseDemo.addEventListener("click", async () => {
-  appState.proxyUrl = "";
-  saveState({ ...appState, proxyUrl: DEMO_MODE_SENTINEL });
-  await refreshProxyBadge();
-  closeProxyModal();
+el.btnEnableCamera.addEventListener("click", enableCamera);
+el.btnRecord.addEventListener("click", startRecordingFlow);
+el.btnStop.addEventListener("click", () => stopRecording());
+el.btnSample.addEventListener("click", runSampleClip);
+el.btnReplayBoth.addEventListener("click", playBothReplays);
+el.btnTryAgain.addEventListener("click", () => {
+  resetResults();
+  showCameraLive();
+  restartAvatar();
+  el.btnRecord.focus();
 });
+el.btnNext.addEventListener("click", nextPhrase);
 
-el.btnSaveProxy.addEventListener("click", async () => {
-  const entered = el.inputProxyUrl.value.trim();
-  appState.proxyUrl = entered;
-  judgeCodeSession = el.inputJudgeCode.value.trim();
-  // Persist an explicit Demo Mode choice so a reload does not switch back to the live Worker.
-  saveState({ ...appState, proxyUrl: entered || DEMO_MODE_SENTINEL });
-  await refreshProxyBadge();
-  closeProxyModal();
-});
-
-el.selectSignerAvatar.addEventListener("change", () => {
-  appState = setPreferredAvatar(appState, el.selectSignerAvatar.value);
-  if (!el.referenceDrawer.hidden) openReferenceSign();
-});
-el.btnGenerateSigner.addEventListener("click", () => {
-  appState = setPreferredAvatar(appState, el.selectSignerAvatar.value);
-  openReferenceSign({ forceGenerate: true });
-});
-
-// Initialize
-el.selectSignerAvatar.innerHTML = "";
-SIGNER_AVATARS.forEach((av) => {
-  const opt = document.createElement("option");
-  opt.value = av.id;
-  opt.textContent = av.label;
-  el.selectSignerAvatar.appendChild(opt);
-});
-syncAvatarPicker();
+/* ---------------- Init ---------------- */
 applyPreferences();
-renderStats();
-renderDeckTabs();
-renderPhraseList();
+renderTopicPills();
+renderPhraseCards();
 renderActivePhrase();
-refreshProxyBadge();
+renderSignerChoices();
+syncAvatarControls();
+loadUpstreamAvatars();
+loadReference();
