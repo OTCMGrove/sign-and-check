@@ -817,7 +817,7 @@ function renderGradeCard(grade, bestInfo) {
   el.gradeCompare.hidden = false;
   fillChips(el.gradeTargetWords, grade.targetWords, grade.target);
   fillChips(el.gradeRecognizedWords, grade.recognizedWords, grade.recognizedClearly ? "(Nothing recognized)" : "No sign recognized clearly");
-  el.gradeLegend.hidden = grade.band === "passed" && !grade.targetWords.some((t) => t.status !== "matched");
+  el.gradeLegend.hidden = grade.band === "passed";
 
   el.gradeTipsList.innerHTML = "";
   grade.tips.forEach((tip) => {

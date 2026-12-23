@@ -80,8 +80,9 @@ export function gradeAttempt({ target, acceptedVariants = [], recognizedText = "
   let targetWords = evaluation.comparison?.targetDiff || compareWords(target, recognized).targetDiff;
   let recWords = recognizedDiff(target, variants, recognizedClearly ? recognized : "");
 
-  // If an accepted variant (not the literal target) was recognized, credit the target words too.
-  if (evaluation.outcome === "matched" && evaluation.matchedVariant && normalizeText(evaluation.matchedVariant) !== normalizeText(target)) {
+  // On a pass, any target word not said literally was covered by an accepted variant / same meaning,
+  // so show it as credited ("same meaning") rather than missed.
+  if (band === "passed") {
     targetWords = targetWords.map((t) => (t.status === "missed" ? { ...t, status: "equivalent" } : t));
   }
 
