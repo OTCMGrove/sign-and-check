@@ -2,7 +2,7 @@
  * Orientation modes for Sign & Check (display only).
  *
  *  - "side-by-side" (default, "Follow Along"): the signer AND the learner's selfie view are both
- *    mirrored, like standing beside a teacher in front of a mirror. The learner matches the
+ *    both mirrored, so the learner can match the signer side for side. The learner matches the
  *    signer's hands on the same side of the screen.
  *  - "face-to-face" ("Real Conversation"): the signer is shown unmirrored, like someone sitting
  *    across a table. The learner's own selfie view stays mirrored, because that is how every
@@ -26,7 +26,7 @@ export const ORIENTATION_INFO = {
     title: "Side-by-Side",
     subtitle: "Follow Along",
     signerBadge: "Side-by-Side · Mirrored",
-    help: "Like standing beside a teacher in a mirror — match their hands on the same side of the screen.",
+    help: "Match your hands on the same side of the screen",
   },
   [ORIENTATION_FACE_TO_FACE]: {
     title: "Face-to-Face",

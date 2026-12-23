@@ -754,6 +754,50 @@ async function checkRecording() {
   }
 }
 
+/**
+ * Brings freshly shown results into view without making the learner hunt for them.
+ * Goal: the Grade Card (score, verdict, word diff) is fully visible, ideally with the camera
+ * pane still on screen above it. Never scrolls if everything already fits in the viewport.
+ */
+function revealResults() {
+  requestAnimationFrame(() => {
+    const vh = window.innerHeight;
+    const card = !el.gradeCard.hidden ? el.gradeCard : el.results;
+    const resultsRect = el.results.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const stageRect = el.stage.getBoundingClientRect();
+    const tryRect = el.btnTryAgain && !el.btnTryAgain.closest("[hidden]") ? el.btnTryAgain.getBoundingClientRect() : null;
+    const behavior = prefersReducedMotion() ? "auto" : "smooth";
+    const docTop = (rect) => rect.top + window.scrollY;
+
+    // Already good: videos and the Grade Card (score + word diff) are all on screen.
+    const cardVisible = cardRect.top >= 0 && cardRect.bottom <= vh;
+    if (cardVisible && stageRect.bottom > 0 && stageRect.top < vh) return;
+
+    // Prefer: both video panes on screen with the Grade Card right beneath them.
+    const stageTopDoc = docTop(stageRect);
+    const cardBottomDoc = cardRect.bottom + window.scrollY;
+    if (cardBottomDoc - stageTopDoc <= vh - 12) {
+      window.scrollTo({ top: Math.max(0, stageTopDoc - 6), behavior });
+      return;
+    }
+    // Otherwise keep the learner's camera pane and the Grade Card together.
+    const camPane = document.getElementById("camera-pane");
+    const camRect = camPane.getBoundingClientRect();
+    if (cardBottomDoc - docTop(camRect) <= vh - 12) {
+      window.scrollTo({ top: Math.max(0, docTop(camRect) - 6), behavior });
+      return;
+    }
+    // Grade Card taller than the remaining space: keep the Grade Card bottom in view while
+    // leaving as much of the video panes above it as possible (at least the results top).
+    const want = docTop(cardRect) + cardRect.height - vh + 8;
+    let target = Math.min(Math.max(0, docTop(resultsRect) - 6), Math.max(0, want));
+    // Never scroll past the Grade Card top.
+    target = Math.min(target, Math.max(0, docTop(cardRect) - 6));
+    window.scrollTo({ top: target, behavior });
+  });
+}
+
 function showLocalReplayOnly(blob) {
   if (lastReplayObjectUrl) URL.revokeObjectURL(lastReplayObjectUrl);
   lastReplayObjectUrl = URL.createObjectURL(blob);
@@ -767,7 +811,7 @@ function showLocalReplayOnly(blob) {
   el.resultTarget.textContent = phrase.target;
   el.resultRecognized.textContent = "(Not checked in Demo / Sample Mode)";
   el.resultWords.innerHTML = "";
-  el.results.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
+  revealResults();
 }
 
 /* ---------------- Sample clip ---------------- */
@@ -915,7 +959,7 @@ function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false 
   el.progressLine.textContent = "Signs mastered so far: " + mastered + " of " + total + ".";
 
   el.results.hidden = false;
-  el.results.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
+  revealResults();
 }
 
 function playBothReplays() {
