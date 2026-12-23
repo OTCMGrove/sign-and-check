@@ -402,3 +402,11 @@ test("grade card and mastery UI exist in the page", () => {
   assert.ok(htmlSrc.includes("not finger-by-finger scoring"));
   assert.match(appSrc, /renderGradeCard\(grade, bestInfo\)/);
 });
+
+test("grading: a pass never marks a target word as missed (credited as same meaning instead)", () => {
+  const g = gradeAttempt({ target: "Hello, nice to meet you.", recognizedText: "Hello nice to meet", confidence: 0.93 });
+  if (g.band === "passed") assert.ok(!g.targetWords.some((t) => t.status === "missed"), JSON.stringify(g.targetWords));
+  const t = gradeAttempt({ target: "Thank you very much.", acceptedVariants: ["Thank you", "Thanks"], recognizedText: "Thanks", confidence: 0.9 });
+  assert.equal(t.band, "passed");
+  assert.ok(!t.targetWords.some((x) => x.status === "missed"));
+});
