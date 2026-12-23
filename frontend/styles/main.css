@@ -426,3 +426,38 @@ html.high-contrast .orientation-option[aria-checked="true"] { color: #000; }
   .grade-compare { grid-template-columns: 1fr; }
   .grade-col .word-chip { white-space: nowrap; }
 }
+
+/* v4: status + results now sit directly under the two video panes (hidden until there is something to show). */
+#step-2 > #status-banner { margin-top: .7rem; }
+#step-2 > #results { margin-top: .7rem; }
+#step-2 > #results + #record-block { margin-top: .7rem; }
+#step-2 > #status-banner + #results { margin-top: .6rem; }
+/* v4: compact results header + actions right under the Grade Card */
+#results .results-actions { margin-top: .8rem; }
+#results .results-actions + .replay-compare { margin-top: 1rem; }
+@media (max-width: 760px) {
+  #step-2 > #results { padding: .8rem .8rem .9rem; }
+  #results .results-heading { font-size: 1.2rem; }
+  #results .results-message { margin-bottom: .6rem; }
+  #results .grade-card { margin-bottom: .6rem; }
+}
+/* v4: Try Again / Next right under the verdict, above the Grade Card; compact mobile grade card */
+#results .results-actions { margin: .2rem 0 .8rem; }
+@media (max-width: 760px) {
+  #step-2 > #results { padding: .7rem .75rem .8rem; }
+  #results .results-heading { font-size: 1.15rem; margin-bottom: .15rem; }
+  #results .results-message { margin-bottom: .5rem; font-size: .95rem; }
+  #results .results-actions { margin: .1rem 0 .6rem; gap: .5rem; }
+  #results .results-actions .btn { padding: .55rem 1rem; }
+  #results .grade-card { padding: .65rem .7rem .7rem; }
+  #results .grade-top { gap: .6rem; flex-wrap: nowrap; align-items: center; }
+  #results .grade-score-wrap { width: 4.1rem; height: 4.1rem; }
+  #results .grade-score { font-size: 1.25rem; }
+  #results .grade-head-text { flex: 1 1 auto; }
+  #results .grade-badge { font-size: 1rem; }
+  #results .grade-message { font-size: .93rem; margin-top: .3rem; }
+  #results .grade-compare { grid-template-columns: 1fr; gap: .45rem; margin-top: .6rem; }
+  #results .grade-col { padding: .4rem .45rem; }
+  #results .grade-col .word-chip { font-size: .84rem; padding: .15rem .45rem; }
+  #results .grade-honest { margin-top: .5rem; font-size: .78rem; }
+}

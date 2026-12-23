@@ -264,10 +264,12 @@ test("mobile/DOM order: video panes, then Record bar, then speed/mirror controls
   const controls = pos('class="avatar-controls"');
   const signer = pos('class="signer-row"');
   const status = pos('id="status-banner"');
-  assert.ok(stage < camera && camera < record, "Record must come right after both video panes");
+  assert.ok(stage < camera && camera < record, "Record comes after both video panes (results container between them is hidden until grading)");
+  const resultsPos = htmlSrc.indexOf('id="results"');
+  assert.ok(camera < resultsPos && resultsPos < record, "results sit directly under the video panes, above the Record bar");
   assert.ok(record < controls, "Record must be above speed/mirror controls");
   assert.ok(controls < signer, "signer picker after secondary controls");
-  assert.ok(signer < status);
+  assert.ok(camera < status && status < record, "status banner sits with the results under the panes");
   assert.equal((htmlSrc.match(/id="btn-record"/g) || []).length, 1);
   assert.equal((htmlSrc.match(/class="signer-row"/g) || []).length, 1);
   // Phone layout keeps signer above camera and sizes panes so both + Record fit on one screen
@@ -292,7 +294,7 @@ test("orientation: default is Side-by-Side and signer + selfie + playback are al
   // synced: signer and learner view always agree in Side-by-Side
   assert.equal(d.signerMirrored, d.cameraMirrored);
   assert.equal(d.signerBadge, "Side-by-Side · Mirrored");
-  assert.match(d.help, /standing beside a teacher in a mirror/);
+  assert.equal(d.help, "Match your hands on the same side of the screen");
 });
 
 test("orientation: Face-to-Face shows the signer unmirrored and keeps the selfie view mirrored", () => {
@@ -420,7 +422,7 @@ test("v3: orientation tab label reads Mirrored (subtitle and Face-to-Face unchan
   assert.doesNotMatch(htmlSrc, /You · Mirrored|You &middot; Mirrored/);
   assert.doesNotMatch(appSrc, /signerOrientBadge|youOrientBadge/);
   // descriptions below the toggle are unchanged
-  assert.match(htmlSrc, /Like standing beside a teacher in a mirror/);
+  assert.match(htmlSrc, /id="orientation-help" class="orientation-help">Match your hands on the same side of the screen<\/p>/);
 });
 
 test("v3: 8 second recording limit, clear countdown text, time-left badge, shrinking bar, and instructions", () => {
@@ -460,4 +462,39 @@ test("v3: recordingFilename picks mp4 for iPhone recordings and webm otherwise",
   assert.equal(fn("video/webm;codecs=vp8"), "my-sign.webm");
   assert.equal(fn(""), "my-sign.webm");
   assert.match(appSrc, /if \(type\.includes\("mp4"\)\) return "my-sign\.mp4";/);
+});
+
+/* ---------------- v4: simpler Mirrored description + results right under the video panes ---------------- */
+test("v4: Mirrored description is simply 'Match your hands on the same side of the screen'; Face-to-Face text unchanged", async () => {
+  const { orientationDisplay } = await import("../frontend/src/orientation.js");
+  const { readFileSync, readdirSync } = await import("node:fs");
+  assert.equal(orientationDisplay("side-by-side").help, "Match your hands on the same side of the screen");
+  assert.equal(orientationDisplay("face-to-face").help, "Like someone facing you in real life — best for reading ASL or left-handed learners.");
+  assert.match(htmlSrc, /<span class="orient-main">Mirrored<\/span><span class="orient-sub">Follow Along<\/span>/);
+  assert.match(htmlSrc, /<span class="orient-main">Face-to-Face<\/span><span class="orient-sub">Real Conversation<\/span>/);
+  const files = ["frontend/index.html", "test/frontend.test.js", ...readdirSync(new URL("../frontend/src/", import.meta.url)).map((f) => "frontend/src/" + f)];
+  for (const f of files) {
+    const txt = readFileSync(new URL("../" + f, import.meta.url), "utf8");
+    // the test file itself mentions the phrase only inside this negative check, so skip it
+    if (f === "test/frontend.test.js") continue;
+    assert.doesNotMatch(txt, /standing beside|teacher in a mirror/i, f);
+  }
+});
+
+test("v4: results, Grade Card, and status banner sit immediately beneath the two video panes, before Record and secondary controls", () => {
+  const pos = (needle) => { const i = htmlSrc.indexOf(needle); assert.ok(i >= 0, "missing " + needle); return i; };
+  const stageEnd = pos('<div class="record-block" id="record-block">');
+  const camera = pos('id="camera-pane"');
+  const status = pos('id="status-banner"');
+  const results = pos('id="results"');
+  const grade = pos('id="grade-card"');
+  const controls = pos('class="avatar-controls"');
+  const signer = pos('class="signer-row"');
+  assert.ok(camera < status && status < results, "status banner then results right after the panes");
+  assert.ok(results < grade && grade < stageEnd, "Grade Card is inside results, above the Record bar");
+  assert.ok(stageEnd < controls && controls < signer);
+  assert.match(htmlSrc, /<section id="results" class="results"[^>]*hidden>/);
+  assert.match(htmlSrc, /<div id="status-banner" class="status-banner"[^>]*hidden>/);
+  assert.match(appSrc, /revealResults\(\)/);
+  assert.match(appSrc, /prefersReducedMotion\(\) \? "auto" : "smooth"/);
 });
