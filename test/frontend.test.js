@@ -363,8 +363,12 @@ test("grading: complete miss and empty/unclear recognition are Try again (0-49) 
   assert.equal(empty.score, 0);
   assert.equal(empty.band, "try-again");
   assert.equal(empty.message, "No sign recognized clearly.");
+  // v6: low confidence no longer overrides a real match ("book" is the target).
   const low = gradeAttempt({ target: "Book", recognizedText: "book", confidence: 0.3 });
-  assert.equal(low.band, "try-again");
+  assert.equal(low.band, "passed");
+  assert.equal(low.lowConfidence, true);
+  const lowNoise = gradeAttempt({ target: "Book", recognizedText: "morning", confidence: 0.3 });
+  assert.equal(lowNoise.band, "try-again");
   assert.equal(gradeBand(90), "passed");
   assert.equal(gradeBand(89), "almost");
   assert.equal(gradeBand(50), "almost");
@@ -576,4 +580,104 @@ test("v5: unreadable-video banner shows plain-English text plus a compact diagno
   assert.match(appSrc, /isUnreadableVideoError\(err\)/);
   const apiSrc = rf(new URL("../frontend/src/api.js", import.meta.url), "utf8");
   assert.match(apiSrc, /err\.code = payload\?\.error\?\.code;/);
+});
+
+/* ---------------- v6: low-confidence matches and short-clip coaching ---------------- */
+const PLEASE = { target: "Please", acceptedVariants: ["Please help", "Yes please"] };
+
+test("v6: 'Please.' at low confidence (0.35, 0.5, 0.59) matches 'Please' and is graded as a pass with an honest note", () => {
+  for (const c of [0.35, 0.5, 0.59]) {
+    const e = evaluateAttempt({ ...PLEASE, recognizedText: "Please.", confidence: c });
+    assert.equal(e.outcome, "matched", "confidence " + c);
+    assert.equal(e.lowConfidence, true);
+    assert.equal(e.confidence, c);
+    const g = gradeAttempt({ ...PLEASE, recognizedText: "Please.", confidence: c, durationSeconds: 3.1 });
+    assert.equal(g.band, "passed");
+    assert.equal(g.score, 100);
+    assert.equal(g.recognizedText, "Please.");
+    assert.ok(g.recognizedWords.some((w) => w.word === "please" && w.status === "matched"));
+    assert.equal(g.note, "Low confidence (" + Math.round(c * 100) + "%) — Sign-Speak still matched the sign.");
+  }
+  // Real live Worker response for Sign-Speak's own padded "Please" signer clip.
+  const real = gradeAttempt({ ...PLEASE, recognizedText: "Please.", confidence: 0.5 });
+  assert.equal(real.score, 100);
+  assert.equal(real.note, "Low confidence (50%) — Sign-Speak still matched the sign.");
+});
+
+test("v6: confidence edges (null, 0.0, 0.49, 0.6, 0.97), variants, and multi-word phrases", () => {
+  const at = (recognizedText, confidence, extra = {}) => evaluateAttempt({ ...PLEASE, ...extra, recognizedText, confidence });
+  assert.equal(at("Please.", null).outcome, "matched");
+  assert.equal(at("Please.", null).lowConfidence, false);
+  assert.equal(at("Please.", 0.0).outcome, "matched");
+  assert.equal(at("Please.", 0.49).outcome, "matched");
+  assert.equal(at("Please.", 0.6).outcome, "matched");
+  assert.equal(at("Please.", 0.6).lowConfidence, false);
+  assert.equal(at("Please.", 0.97).lowConfidence, false);
+  // accepted variants at low confidence
+  assert.equal(at("Yes, please.", 0.5).outcome, "matched");
+  assert.equal(at("Please help", 0.5).outcome, "matched");
+  // high-confidence results carry no note
+  assert.equal(gradeAttempt({ ...PLEASE, recognizedText: "Please.", confidence: 0.97 }).note, "");
+  assert.equal(gradeAttempt({ ...PLEASE, recognizedText: "Please.", confidence: 0.6 }).note, "");
+  // multi-word exact phrase at low confidence
+  const multi = gradeAttempt({ target: "Hello, nice to meet you.", recognizedText: "Hello nice to meet you.", confidence: 0.5 });
+  assert.equal(multi.band, "passed");
+  assert.match(multi.note, /Low confidence \(50%\)/);
+  // empty text stays unclear whatever the confidence
+  for (const c of [null, 0.0, 0.5, 0.97]) assert.equal(at("", c).outcome, "unclear");
+  assert.equal(at("...", 0.97).outcome === "matched", false, "punctuation-only text is not a match");
+});
+
+test("v6: non-matching text at low confidence stays Try again but keeps and shows what Sign-Speak heard", () => {
+  const e = evaluateAttempt({ ...PLEASE, recognizedText: "Sorry.", confidence: 0.4 });
+  assert.equal(e.outcome, "unclear");
+  assert.equal(e.recognizedText, "Sorry.");
+  const g = gradeAttempt({ ...PLEASE, recognizedText: "Sorry.", confidence: 0.4, durationSeconds: 3.5 });
+  assert.equal(g.score, 0);
+  assert.equal(g.band, "try-again");
+  assert.equal(g.recognizedText, "Sorry.");
+  assert.ok(g.recognizedWords.some((w) => w.word === "sorry"));
+  assert.equal(g.message, "Sign-Speak heard: “Sorry” (low confidence, 40%).");
+  assert.doesNotMatch(g.message, /No sign recognized clearly/);
+  // partial overlap at low confidence is also not hidden
+  const partial = gradeAttempt({ target: "Thank you very much.", recognizedText: "Thank you", confidence: 0.42 });
+  assert.equal(partial.evaluation.outcome, "unclear");
+  assert.match(partial.message, /Sign-Speak heard: “Thank you” \(low confidence, 42%\)/);
+  // the Grade Card no longer swaps in "No sign recognized clearly" for the recognized words
+  assert.doesNotMatch(appSrc, /"No sign recognized clearly"/);
+  assert.match(appSrc, /grade\.recognizedWords, "\(Nothing recognized\)"/);
+});
+
+test("v6: empty recognition on a short clip (< 2.5s) coaches a longer take; normal length keeps lighting/framing guidance", () => {
+  const short = gradeAttempt({ ...PLEASE, recognizedText: "", confidence: null, durationSeconds: 0.8 });
+  assert.equal(short.score, 0);
+  assert.equal(short.band, "try-again");
+  assert.equal(short.message, "Clip was very short (0.8s) — Sign-Speak can miss quick signs. Try recording for at least 3 seconds, pausing a beat before and after your sign.");
+  const edge = gradeAttempt({ ...PLEASE, recognizedText: "", confidence: null, durationSeconds: 2.49 });
+  assert.match(edge.message, /Clip was very short \(2\.49s\)/);
+  for (const d of [2.5, 3.1, 6]) {
+    const normal = gradeAttempt({ ...PLEASE, recognizedText: "", confidence: null, durationSeconds: d });
+    assert.equal(normal.message, "No sign recognized clearly.");
+    assert.equal(normal.tips.length, 2);
+  }
+  const unknown = gradeAttempt({ ...PLEASE, recognizedText: "", confidence: null });
+  assert.equal(unknown.message, "No sign recognized clearly.");
+  // short clip with low-confidence non-matching text: heard text shown, plus a longer-take tip
+  const shortNoise = gradeAttempt({ ...PLEASE, recognizedText: "Sorry.", confidence: 0.4, durationSeconds: 1.2 });
+  assert.match(shortNoise.message, /Sign-Speak heard: “Sorry”/);
+  assert.match(shortNoise.tips[0], /only 1\.2s/);
+});
+
+test("v6: recording hint near Record, clip length shown while checking, duration passed to grading, v5 recorder fix intact", () => {
+  assert.match(htmlSrc, /Aim for about 3 seconds &mdash; pause a beat before and after your sign\./);
+  assert.match(appSrc, /Aim for about 3 seconds \\u2014 pause a beat before and after your sign\./);
+  assert.match(appSrc, /\(Your clip: " \+ recordedDuration\.toFixed\(1\) \+ "s\)/);
+  assert.match(appSrc, /durationSeconds: recordedDuration \}\);/);
+  assert.match(appSrc, /durationSeconds: sample \? null : durationSeconds/);
+  assert.match(htmlSrc, /id="grade-note"/);
+  assert.match(appSrc, /el\.gradeNote\.textContent = grade\.note;/);
+  // the uploaded video is never padded or altered
+  assert.doesNotMatch(appSrc, /padStart|ffmpeg|concat/i);
+  assert.match(appSrc, /mediaRecorder\.start\(\);/);
+  assert.match(htmlSrc, /Match your hands on the same side of the screen/);
 });
