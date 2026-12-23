@@ -59,17 +59,12 @@
         <strong id="active-phrase" class="active-phrase"></strong>
       </div>
 
-      <div class="signer-row">
-        <span class="signer-label" id="signer-label">Choose a signer:</span>
-        <div id="signer-choices" class="signer-choices" role="radiogroup" aria-labelledby="signer-label"></div>
-      </div>
-
       <div id="stage" class="stage">
         <!-- Reference avatar -->
         <figure class="pane pane-avatar" id="avatar-pane">
           <figcaption class="pane-label"><span id="avatar-pane-title">Signer</span></figcaption>
           <div class="pane-media">
-            <video id="avatar-video" playsinline muted loop preload="metadata" aria-label="Signer showing how to sign the word or phrase"></video>
+            <video id="avatar-video" class="mirrored" playsinline muted loop preload="metadata" aria-label="Signer showing how to sign the word or phrase"></video>
             <div id="avatar-loading" class="pane-overlay" hidden><span class="spinner" aria-hidden="true"></span><span id="avatar-loading-text">Getting the sign ready&hellip;</span></div>
             <div id="avatar-message" class="pane-overlay pane-message" hidden><p id="avatar-message-text"></p><button type="button" id="btn-avatar-retry" class="btn btn-secondary btn-sm" hidden>Try Again</button></div>
             <div id="avatar-hidden-note" class="pane-overlay pane-message" hidden><p>Avatar hidden.<br>Sign from memory!</p></div>
@@ -82,7 +77,7 @@
           <figcaption class="pane-label">You</figcaption>
           <div class="pane-media">
             <video id="camera-preview" autoplay playsinline muted aria-label="Your live camera, mirrored like a mirror"></video>
-            <video id="recorded-preview" playsinline muted controls hidden aria-label="Your recording"></video>
+            <video id="recorded-preview" class="mirrored" playsinline muted controls hidden aria-label="Your recording"></video>
             <div id="camera-placeholder" class="pane-overlay pane-message">
               <p id="camera-placeholder-text">Turn on your camera to practice in the mirror and sign along.</p>
               <button type="button" id="btn-enable-camera" class="btn btn-primary">Turn On My Camera</button>
@@ -95,33 +90,40 @@
         </figure>
       </div>
 
+      <div class="record-block" id="record-block">
+        <div class="step-head step-head-record">
+          <span class="step-num" aria-hidden="true">3</span>
+          <h2 id="step-3-heading">Sign along &amp; check</h2>
+        </div>
+        <div class="record-actions">
+          <button type="button" id="btn-record" class="btn btn-record btn-lg">&#9679; Record</button>
+          <button type="button" id="btn-stop" class="btn btn-danger btn-lg" hidden>&#9632; Stop &amp; Check</button>
+          <button type="button" id="btn-sample" class="btn btn-secondary">Try Sample Clip (no camera needed)</button>
+        </div>
+        <p class="help-text record-help">When you press <strong>Record</strong>, the signer starts again so you can sign along together.</p>
+        <p id="sample-credit" class="credit" hidden>Sample clip: &ldquo;ASL BOOK&rdquo; by Richard Goodrow (<a href="https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).</p>
+      </div>
+
       <div class="avatar-controls" role="group" aria-label="Signer video controls">
         <button type="button" id="btn-replay-avatar" class="btn btn-secondary btn-sm">&#8635; Watch Again</button>
         <button type="button" id="btn-loop" class="btn btn-toggle btn-sm" aria-pressed="true">Loop: On</button>
+        <button type="button" id="btn-mirror" class="btn btn-toggle btn-sm" aria-pressed="true" title="Mirror view flips the signer left-to-right so it matches your mirrored camera, like copying in a mirror.">Mirror view: On</button>
         <div class="speed-group" role="group" aria-label="Speed">
           <span class="speed-label">Speed:</span>
-          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="0.5" aria-pressed="false">0.5x</button>
+          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="0.25" aria-pressed="false">0.25x</button>
+          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="0.35" aria-pressed="false">0.35x</button>
+          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="0.5" aria-pressed="true">0.5x</button>
           <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="0.75" aria-pressed="false">0.75x</button>
-          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="1" aria-pressed="true">1x</button>
+          <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="1" aria-pressed="false">1x</button>
         </div>
         <button type="button" id="btn-hide-avatar" class="btn btn-toggle btn-sm" aria-pressed="false">Hide avatar (test from memory)</button>
       </div>
       <p id="practice-note" class="help-text" aria-live="polite">Copy the signer. Slow it down or loop it as many times as you like.</p>
 
-      <hr class="divider">
-
-      <div class="step-head">
-        <span class="step-num" aria-hidden="true">3</span>
-        <h2 id="step-3-heading">Record with the avatar &amp; check your sign</h2>
+      <div class="signer-row">
+        <span class="signer-label" id="signer-label">Choose a signer:</span>
+        <div id="signer-choices" class="signer-choices" role="radiogroup" aria-labelledby="signer-label"></div>
       </div>
-      <p class="help-text">When you press <strong>Record</strong>, the signer starts again right beside you so you can sign along together.</p>
-
-      <div class="record-actions">
-        <button type="button" id="btn-record" class="btn btn-record btn-lg">&#9679; Record</button>
-        <button type="button" id="btn-stop" class="btn btn-danger btn-lg" hidden>&#9632; Stop &amp; Check</button>
-        <button type="button" id="btn-sample" class="btn btn-secondary">Try Sample Clip (no camera needed)</button>
-      </div>
-      <p id="sample-credit" class="credit" hidden>Sample clip: &ldquo;ASL BOOK&rdquo; by Richard Goodrow (<a href="https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).</p>
 
       <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
 
@@ -134,13 +136,13 @@
           <figure class="pane" id="replay-avatar-pane">
             <figcaption class="pane-label">The signer</figcaption>
             <div class="pane-media">
-              <video id="replay-avatar-video" playsinline muted loop controls aria-label="The signer showing the word or phrase"></video>
+              <video id="replay-avatar-video" class="mirrored" playsinline muted loop controls aria-label="The signer showing the word or phrase"></video>
             </div>
           </figure>
           <figure class="pane">
             <figcaption class="pane-label" id="replay-you-label">You</figcaption>
             <div class="pane-media">
-              <video id="replay-you-video" playsinline muted loop controls aria-label="Your recording"></video>
+              <video id="replay-you-video" class="mirrored" playsinline muted loop controls aria-label="Your recording"></video>
             </div>
           </figure>
         </div>

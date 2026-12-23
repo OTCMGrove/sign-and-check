@@ -178,7 +178,9 @@ html.high-contrast .step-num { box-shadow: none; }
   border: 1px solid var(--border);
 }
 .pane-media video { width: 100%; height: 100%; object-fit: contain; display: block; background: var(--media-bg); }
-#camera-preview { transform: scaleX(-1); }
+/* Mirror handling (display only — CSS transforms never change the recorded/uploaded video bytes). */
+#camera-preview { transform: scaleX(-1); } /* selfie preview mirrored like a real mirror */
+video.mirrored { transform: scaleX(-1); }
 .pane-overlay {
   position: absolute; inset: 0; display: flex; flex-direction: column; gap: .6rem;
   align-items: center; justify-content: center; text-align: center;
@@ -205,9 +207,18 @@ html.high-contrast .step-num { box-shadow: none; }
 .speed-group { display: inline-flex; align-items: center; gap: .3rem; }
 .speed-label { font-weight: 600; font-size: .92rem; margin-right: .1rem; }
 
-.divider { border: 0; border-top: 1px solid var(--border); margin: 1.4rem 0 1.2rem; }
+/* Step 3 record bar sits right under the two video panes */
+.record-block {
+  margin-top: 1rem; padding: .9rem 1rem 1rem;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+.step-head-record { margin-bottom: .6rem; }
+.step-head-record h2 { font-size: 1.2rem; }
+.record-help { margin-top: .55rem; }
 
-.record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-top: .9rem; }
+.record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+.signer-row { margin-top: 1rem; margin-bottom: 0; }
 .credit { font-size: .85rem; color: var(--ink-muted); }
 
 .status-banner { margin-top: 1rem; padding: .75rem 1rem; border-radius: var(--radius-sm); background: var(--surface-tint); border: 1px solid var(--border); }
@@ -258,6 +269,29 @@ html.high-contrast .step-num { box-shadow: none; }
   .step { padding: 1rem; }
   .active-phrase { font-size: 1.3rem; }
   .btn-record, .btn-danger.btn-lg { width: 100%; }
+
+  /* Phone: signer stacked above camera (copy "underneath"), Record right underneath both. */
+  #step-2 .stage { gap: .55rem; }
+  #step-2 .stage .pane { gap: .2rem; }
+  /* Keep both panes compact enough that signer + you + Record fit on one phone screen. */
+  #step-2 .stage .pane-media { aspect-ratio: auto; height: min(27svh, 225px); }
+  #step-2 .stage .pane-overlay { padding: .5rem; gap: .35rem; }
+  #step-2 .stage .pane-message p { font-size: .92rem; }
+  #step-2 .stage .pane-label { font-size: .88rem; }
+  #step-2 .now-learning { margin-bottom: .55rem; }
+  #step-2 .step-head { margin-bottom: .55rem; }
+  .record-block { margin-top: .7rem; padding: .7rem .75rem .75rem; }
+  .step-head-record { margin-bottom: .45rem; }
+  .step-head-record .step-num { width: 1.8rem; height: 1.8rem; font-size: 1rem; }
+  .record-actions { gap: .5rem; }
+  .record-actions .btn-lg { padding: .8rem 1.2rem; }
+  .record-help { display: none; }
+  .avatar-controls { margin-top: .8rem; }
+  .speed-group { flex-wrap: wrap; }
+  .signer-choice img { width: 48px; height: 34px; }
+}
+@media (max-width: 760px) {
+  main { padding-top: .8rem; }
 }
 
 html.reduced-motion *, html.reduced-motion *::before, html.reduced-motion *::after { animation: none !important; transition: none !important; }
