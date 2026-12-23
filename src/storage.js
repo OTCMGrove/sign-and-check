@@ -12,6 +12,7 @@ export const DEMO_MODE_SENTINEL = "demo";
 function defaultState() {
   return {
     masteredIds: [],
+    bestGrades: {},
     totalAttempts: 0,
     streakDays: 0,
     lastPracticeDate: null,
@@ -21,6 +22,7 @@ function defaultState() {
       reducedMotion: false,
       captions: false,
       avatar: "default-female",
+      orientation: "side-by-side",
     },
     proxyUrl: DEFAULT_PROXY_URL,
   };
@@ -39,6 +41,7 @@ export function loadState() {
         ...(parsed.preferences || {}),
       },
       masteredIds: Array.isArray(parsed.masteredIds) ? parsed.masteredIds : [],
+      bestGrades: sanitizeBestGrades(parsed.bestGrades),
       // Visitors who explicitly chose Demo Mode keep it; everyone else defaults to the live Worker.
       proxyUrl: parsed.proxyUrl === DEMO_MODE_SENTINEL ? "" : (typeof parsed.proxyUrl === "string" && parsed.proxyUrl.trim() ? parsed.proxyUrl.trim() : DEFAULT_PROXY_URL),
     };
@@ -101,4 +104,71 @@ export function setPreferredAvatar(state, avatarId) {
 export function getStoredAvatar(state) {
   const id = state?.preferences?.avatar;
   return VALID_AVATARS.has(id) ? id : "default-female";
+}
+
+/* ---------------- Orientation preference ---------------- */
+
+const VALID_ORIENTATIONS = new Set(["side-by-side", "face-to-face"]);
+
+export function setPreferredOrientation(state, mode) {
+  const next = {
+    ...state,
+    preferences: {
+      ...state.preferences,
+      orientation: VALID_ORIENTATIONS.has(mode) ? mode : "side-by-side",
+    },
+  };
+  saveState(next);
+  return next;
+}
+
+export function getStoredOrientation(state) {
+  const m = state?.preferences?.orientation;
+  return VALID_ORIENTATIONS.has(m) ? m : "side-by-side";
+}
+
+/* ---------------- Best grades & mastery (on this device only) ---------------- */
+
+function sanitizeBestGrades(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const n = Number(v);
+    if (typeof k === "string" && k && Number.isFinite(n)) out[k] = Math.max(0, Math.min(100, Math.round(n)));
+  }
+  return out;
+}
+
+/** Stable key for a phrase: deck phrases use their id; custom phrases use their normalized text. */
+export function progressKey(phrase) {
+  if (!phrase) return "";
+  if (phrase.custom) return "custom:" + String(phrase.target || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return String(phrase.id || "");
+}
+
+export function getBestGrade(state, key) {
+  const v = state?.bestGrades?.[key];
+  return typeof v === "number" ? v : null;
+}
+
+/** Saves the best grade for a sign if this attempt is higher. Returns { state, best, isNewBest, mastered }. */
+export function recordGrade(state, key, score) {
+  const s = Math.max(0, Math.min(100, Math.round(Number(score) || 0)));
+  const prev = getBestGrade(state, key);
+  const best = prev === null ? s : Math.max(prev, s);
+  const next = {
+    ...state,
+    bestGrades: { ...sanitizeBestGrades(state.bestGrades), ...(key ? { [key]: best } : {}) },
+    masteredIds: [...(state.masteredIds || [])],
+  };
+  if (key && best >= 90 && !key.startsWith("custom:") && !next.masteredIds.includes(key)) next.masteredIds.push(key);
+  saveState(next);
+  return { state: next, best, isNewBest: prev === null || s > prev, mastered: best >= 90 };
+}
+
+/** Clears grades and mastery on this device (keeps settings such as signer, orientation, accessibility). */
+export function resetProgress(state) {
+  const next = { ...state, bestGrades: {}, masteredIds: [], totalAttempts: 0, streakDays: 0, lastPracticeDate: null };
+  saveState(next);
+  return next;
 }

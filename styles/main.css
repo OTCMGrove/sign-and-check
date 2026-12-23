@@ -180,6 +180,7 @@ html.high-contrast .step-num { box-shadow: none; }
 .pane-media video { width: 100%; height: 100%; object-fit: contain; display: block; background: var(--media-bg); }
 /* Mirror handling (display only — CSS transforms never change the recorded/uploaded video bytes). */
 #camera-preview { transform: scaleX(-1); } /* selfie preview mirrored like a real mirror */
+#camera-preview.unmirrored { transform: none; }
 video.mirrored { transform: scaleX(-1); }
 .pane-overlay {
   position: absolute; inset: 0; display: flex; flex-direction: column; gap: .6rem;
@@ -298,4 +299,122 @@ html.reduced-motion *, html.reduced-motion *::before, html.reduced-motion *::aft
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }
+}
+
+/* Orientation mode switcher (Side-by-Side vs Face-to-Face) */
+.orientation-block { margin: 0 0 .7rem; }
+.orientation-title { font-weight: 700; font-size: .95rem; color: var(--ink-muted); }
+.orientation-head { margin-bottom: .35rem; }
+.orientation-switch {
+  display: grid; grid-template-columns: 1fr 1fr; gap: .3rem;
+  padding: .3rem; border-radius: 999px; background: var(--surface-soft); border: 2px solid var(--border);
+  max-width: 560px;
+}
+.orientation-option {
+  font: inherit; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0; padding: .4rem .6rem; min-height: 2.9rem;
+  border-radius: 999px; border: 2px solid transparent; background: transparent; color: var(--ink);
+  line-height: 1.15;
+}
+.orientation-option:hover { background: var(--surface); }
+.orientation-option[aria-checked="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); box-shadow: var(--shadow); }
+.orient-main { font-weight: 800; font-size: 1rem; }
+.orient-sub { font-size: .78rem; font-weight: 600; opacity: .9; }
+.orientation-help { margin: .4rem 0 0; font-size: .9rem; color: var(--ink-muted); }
+.pane-label { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .45rem; }
+.orient-badge {
+  display: inline-block; font-size: .74rem; font-weight: 700; padding: .08rem .5rem; border-radius: 999px;
+  background: var(--surface-tint); color: var(--accent); border: 1px solid var(--border-strong); white-space: nowrap;
+}
+.orient-badge-you { background: var(--surface-soft); }
+
+/* Mastery summary in the sign picker */
+.mastery-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; margin: 0 0 .7rem; }
+.mastery-summary-text { font-weight: 700; color: var(--success-ink); }
+.mastery-bar { flex: 1 1 120px; max-width: 220px; height: .55rem; border-radius: 999px; background: var(--surface-soft); border: 1px solid var(--border); overflow: hidden; }
+.mastery-bar-fill { display: block; height: 100%; width: 0; background: #6f9a55; border-radius: 999px; }
+.btn-link { font: inherit; font-size: .82rem; color: var(--ink-muted); background: none; border: none; text-decoration: underline; cursor: pointer; padding: .1rem .2rem; }
+.phrase-card-progress { align-self: flex-start; font-size: .78rem; font-weight: 700; padding: .05rem .5rem; border-radius: 999px; border: 1px solid var(--border); }
+.phrase-card-progress.mastered { background: var(--success-bg); color: var(--success-ink); border-color: #9fbf86; }
+.phrase-card-progress.almost { background: var(--warn-bg); color: var(--warn-ink); }
+.phrase-card-progress.tried { background: var(--surface-soft); color: var(--ink-muted); }
+
+/* Grade card */
+.grade-card { margin: 0 0 1rem; padding: .9rem 1rem 1rem; border-radius: var(--radius-sm); border: 2px solid var(--border-strong); background: var(--surface); }
+.grade-card[data-band="passed"] { border-color: #6f9a55; background: #f3f7ea; }
+.grade-card[data-band="almost"] { border-color: #d99a2b; background: #fdf3df; }
+.grade-card[data-band="try-again"] { border-color: #e0806a; background: #fdeee9; }
+.grade-top { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; }
+.grade-score-wrap { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 5.4rem; height: 5.4rem; border-radius: 50%; background: var(--surface); border: 4px solid currentColor; }
+.grade-card[data-band="passed"] .grade-score-wrap { color: #33512a; }
+.grade-card[data-band="almost"] .grade-score-wrap { color: #8a5208; }
+.grade-card[data-band="try-again"] .grade-score-wrap { color: #a8402c; }
+.grade-score { font-size: 1.55rem; font-weight: 800; line-height: 1; }
+.grade-score-label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: .8; }
+.grade-head-text { flex: 1 1 200px; min-width: 0; }
+.grade-badge { display: inline-block; font-weight: 800; font-size: 1.1rem; padding: .2rem .75rem; border-radius: 999px; color: #fff; }
+.grade-card[data-band="passed"] .grade-badge { background: #3f7a34; }
+.grade-card[data-band="almost"] .grade-badge { background: #b8741a; }
+.grade-card[data-band="try-again"] .grade-badge { background: #c8553d; }
+.grade-message { margin: .4rem 0 0; font-weight: 600; }
+.grade-best { margin: .25rem 0 0; font-size: .9rem; color: var(--ink-muted); font-weight: 600; }
+.grade-compare { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: .8rem; }
+.grade-col { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .5rem .65rem; min-width: 0; }
+.grade-col-title { display: block; font-size: .8rem; font-weight: 700; color: var(--ink-muted); margin-bottom: .3rem; text-transform: uppercase; letter-spacing: .03em; }
+.word-chip.extra { background: #fbe1da; color: #8a2f1d; border-color: #e0a08f; }
+.word-chip.equivalent { background: var(--success-bg); color: var(--success-ink); }
+.word-chip.none { font-style: italic; color: var(--ink-muted); }
+.grade-legend { margin: .45rem 0 0; font-size: .8rem; color: var(--ink-muted); display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .35rem; }
+.legend-dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-left: .3rem; border: 1px solid rgba(0,0,0,.15); }
+.legend-dot.matched { background: #9fbf86; }
+.legend-dot.missed { background: #f2b84b; }
+.legend-dot.extra { background: #e0806a; }
+.grade-tips { margin-top: .7rem; padding: .55rem .75rem; border-radius: var(--radius-sm); background: var(--surface); border: 1px dashed var(--border-strong); font-size: .93rem; }
+.grade-tips ul { margin: .25rem 0 0; padding-left: 1.2rem; }
+.grade-honest { margin: .7rem 0 0; font-size: .82rem; color: var(--ink-muted); font-style: italic; }
+.results-heading.passed { color: var(--success-ink); }
+.results-heading.almost { color: var(--warn-ink); }
+.results-heading.try-again { color: #a8402c; }
+
+html.high-contrast .grade-card { background: #0b0b0b; }
+html.high-contrast .grade-col, html.high-contrast .grade-score-wrap, html.high-contrast .grade-tips { background: #0b0b0b; }
+html.high-contrast .orientation-option[aria-checked="true"] { color: #000; }
+
+@media (max-width: 760px) {
+  .orientation-block { margin-bottom: .5rem; }
+  .orientation-title { font-size: .88rem; }
+  .orientation-option { padding: .3rem .4rem; min-height: 2.6rem; }
+  .orient-main { font-size: .95rem; }
+  .orientation-help { font-size: .84rem; margin-top: .3rem; }
+  /* Slightly shorter panes so the orientation switcher + signer + you + Record still fit one phone screen. */
+  #step-2 .stage .pane-media { height: min(24svh, 200px); }
+  .grade-compare { grid-template-columns: 1fr 1fr; }
+  .grade-score-wrap { width: 4.6rem; height: 4.6rem; }
+  .grade-score { font-size: 1.35rem; }
+}
+@media (max-width: 380px) {
+  .grade-compare { grid-template-columns: 1fr; }
+}
+
+/* Phone: compact orientation switcher so signer + you + Record still fit on one screen. */
+@media (max-width: 760px) {
+  #step-2 .step-head { margin-bottom: .35rem; }
+  #step-2 .now-learning { margin-bottom: .3rem; }
+  .orientation-block { margin-bottom: .4rem; }
+  .orientation-head { margin-bottom: .2rem; }
+  .orientation-title { font-size: .84rem; }
+  .orientation-switch { padding: .22rem; gap: .22rem; }
+  .orientation-option { min-height: 2.35rem; padding: .2rem .4rem; }
+  .orient-main { font-size: .92rem; }
+  .orient-sub { font-size: .72rem; }
+  .orientation-help { font-size: .8rem; margin-top: .22rem; line-height: 1.3; }
+  #step-2 .stage { gap: .4rem; }
+  #step-2 .stage .pane-media { height: clamp(112px, 18.5svh, 170px); }
+  .record-block { margin-top: .5rem; padding: .5rem .7rem .55rem; }
+  .step-head-record { margin-bottom: .35rem; }
+  .record-actions { gap: .4rem; }
+  .record-actions .btn-lg { padding: .65rem 1.1rem; }
+  .record-actions .btn-secondary { padding: .5rem 1rem; }
+  .grade-compare { grid-template-columns: 1fr; }
+  .grade-col .word-chip { white-space: nowrap; }
 }

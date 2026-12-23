@@ -1,6 +1,7 @@
 import { PRACTICE_DECKS, SAMPLE_CLIP_FIXTURE, findPhrase } from "./decks.js";
-import { evaluateAttempt } from "./matcher.js";
-import { loadState, saveState, recordPracticeAttempt, setPreferredAvatar, getStoredAvatar, DEMO_MODE_SENTINEL, DEFAULT_PROXY_URL } from "./storage.js";
+import { gradeAttempt } from "./grading.js";
+import { orientationDisplay, normalizeOrientation, ORIENTATION_MODES } from "./orientation.js";
+import { loadState, saveState, recordPracticeAttempt, setPreferredAvatar, getStoredAvatar, setPreferredOrientation, getStoredOrientation, progressKey, recordGrade, getBestGrade, resetProgress, DEMO_MODE_SENTINEL, DEFAULT_PROXY_URL } from "./storage.js";
 import {
   SIGNER_AVATARS,
   DEFAULT_AVATAR_ID,
@@ -49,7 +50,9 @@ const SPEED_OPTIONS = [0.25, 0.35, 0.5, 0.75, 1];
 const DEFAULT_SPEED = 0.5;
 let speed = DEFAULT_SPEED;
 let avatarHidden = false;
-let mirrorSigner = true; // Mirror view On by default: signer is flipped to match the mirrored selfie camera.
+// Orientation: "side-by-side" (default) mirrors the signer to match the mirrored selfie camera;
+// "face-to-face" shows the signer unmirrored. Display only — uploads are always raw.
+let orientation = getStoredOrientation(appState);
 let replayYouIsSample = false;
 
 const $ = (id) => document.getElementById(id);
@@ -98,7 +101,25 @@ const el = {
   btnLoop: $("btn-loop"),
   speedBtns: Array.from(document.querySelectorAll(".speed-btn")),
   btnHideAvatar: $("btn-hide-avatar"),
-  btnMirror: $("btn-mirror"),
+  orientSide: $("orient-side"),
+  orientFace: $("orient-face"),
+  orientationHelp: $("orientation-help"),
+  signerOrientBadge: $("signer-orient-badge"),
+  youOrientBadge: $("you-orient-badge"),
+  masterySummaryText: $("mastery-summary-text"),
+  masteryBarFill: $("mastery-bar-fill"),
+  btnResetProgress: $("btn-reset-progress"),
+  gradeCard: $("grade-card"),
+  gradeScore: $("grade-score"),
+  gradeBadge: $("grade-badge"),
+  gradeMessage: $("grade-message"),
+  gradeBest: $("grade-best"),
+  gradeCompare: $("grade-compare"),
+  gradeTargetWords: $("grade-target-words"),
+  gradeRecognizedWords: $("grade-recognized-words"),
+  gradeLegend: $("grade-legend"),
+  gradeTips: $("grade-tips"),
+  gradeTipsList: $("grade-tips-list"),
   practiceNote: $("practice-note"),
 
   btnRecord: $("btn-record"),
@@ -232,12 +253,8 @@ function renderPhraseCards() {
     text.className = "phrase-card-text";
     text.textContent = phrase.target;
     btn.appendChild(text);
-    if (appState.masteredIds.includes(phrase.id)) {
-      const star = document.createElement("span");
-      star.className = "phrase-card-star";
-      star.textContent = "★ Learned";
-      btn.appendChild(star);
-    }
+    const pill = progressPill(progressKey(phrase), appState.masteredIds.includes(phrase.id));
+    if (pill) btn.appendChild(pill);
     btn.addEventListener("click", () => {
       activePhraseId = phrase.id;
       onPhraseChanged();
@@ -252,12 +269,36 @@ function renderPhraseCards() {
     btn.className = "phrase-card phrase-card-custom" + (active ? " active" : "");
     btn.setAttribute("aria-pressed", String(active));
     btn.textContent = "My words: “" + customPhrase.target + "”";
+    const cpill = progressPill(progressKey(customPhrase), false);
+    if (cpill) btn.appendChild(cpill);
     btn.addEventListener("click", () => {
       activePhraseId = customPhrase.id;
       onPhraseChanged();
     });
     el.phraseCards.appendChild(btn);
   }
+}
+
+function progressPill(key, legacyMastered) {
+  const best = getBestGrade(appState, key);
+  if (best === null && !legacyMastered) return null;
+  const pill = document.createElement("span");
+  const mastered = legacyMastered || (best !== null && best >= 90);
+  pill.className = "phrase-card-progress " + (mastered ? "mastered" : best >= 50 ? "almost" : "tried");
+  if (mastered) pill.textContent = "✓ Mastered" + (best !== null ? " · Best " + best + "%" : "");
+  else pill.textContent = "Best " + best + "%";
+  return pill;
+}
+
+function renderMasterySummary() {
+  const all = PRACTICE_DECKS.flatMap((d) => d.phrases);
+  const total = all.length;
+  const mastered = all.filter((p) => appState.masteredIds.includes(p.id) || (getBestGrade(appState, p.id) ?? -1) >= 90).length;
+  const practiced = all.filter((p) => getBestGrade(appState, p.id) !== null).length;
+  el.masterySummaryText.textContent = mastered + " / " + total + " signs mastered" + (practiced ? " · " + practiced + " practiced" : "");
+  el.masteryBarFill.style.width = (total ? Math.round((mastered / total) * 100) : 0) + "%";
+  const anyProgress = practiced > 0 || appState.masteredIds.length > 0 || Object.keys(appState.bestGrades || {}).length > 0;
+  el.btnResetProgress.hidden = !anyProgress;
 }
 
 function cleanCustomText(raw) {
@@ -308,6 +349,7 @@ function onPhraseChanged() {
   if (isRecording) stopRecording({ discard: true });
   renderTopicPills();
   renderPhraseCards();
+  renderMasterySummary();
   renderActivePhrase();
   resetResults();
   showCameraLive();
@@ -495,15 +537,32 @@ function restartAvatar({ play = true } = {}) {
 }
 
 function syncMirror() {
-  el.btnMirror.setAttribute("aria-pressed", String(mirrorSigner));
-  el.btnMirror.textContent = "Mirror view: " + (mirrorSigner ? "On" : "Off");
-  el.avatarVideo.classList.toggle("mirrored", mirrorSigner);
-  el.replayAvatarVideo.classList.toggle("mirrored", mirrorSigner);
-  // The learner's own recording is always shown mirrored, exactly like the live mirrored camera preview.
-  // The sample clip is another signer, so it follows the signer's Mirror view setting instead.
-  el.recordedPreview.classList.add("mirrored");
-  el.replayYouVideo.classList.toggle("mirrored", replayYouIsSample ? mirrorSigner : true);
-  el.stage.classList.toggle("mirror-on", mirrorSigner);
+  const d = orientationDisplay(orientation, { sample: replayYouIsSample });
+  orientation = d.mode;
+  for (const [btn, mode] of [[el.orientSide, "side-by-side"], [el.orientFace, "face-to-face"]]) {
+    const on = d.mode === mode;
+    btn.setAttribute("aria-checked", String(on));
+    btn.tabIndex = on ? 0 : -1;
+  }
+  el.orientationHelp.textContent = d.help;
+  el.signerOrientBadge.textContent = d.signerBadge;
+  el.youOrientBadge.textContent = d.youBadge;
+  el.avatarVideo.classList.toggle("mirrored", d.signerMirrored);
+  el.replayAvatarVideo.classList.toggle("mirrored", d.replaySignerMirrored);
+  // The learner's own view (live preview and recording playback) stays mirrored in both modes,
+  // like every selfie camera. The sample clip is another signer, so it follows the signer.
+  el.cameraPreview.classList.toggle("unmirrored", !d.cameraMirrored);
+  el.recordedPreview.classList.toggle("mirrored", d.recordedPreviewMirrored);
+  el.replayYouVideo.classList.toggle("mirrored", d.replayYouMirrored);
+  el.stage.classList.toggle("side-by-side", d.mode === "side-by-side");
+  el.stage.classList.toggle("face-to-face", d.mode === "face-to-face");
+  document.body.dataset.orientation = d.mode;
+}
+
+function setOrientation(mode) {
+  orientation = normalizeOrientation(mode);
+  appState = setPreferredOrientation(appState, orientation);
+  syncMirror();
 }
 
 function syncAvatarControls() {
@@ -662,6 +721,7 @@ function showLocalReplayOnly(blob) {
   if (lastReplayObjectUrl) URL.revokeObjectURL(lastReplayObjectUrl);
   lastReplayObjectUrl = URL.createObjectURL(blob);
   el.results.hidden = false;
+  el.gradeCard.hidden = true;
   el.resultsHeading.textContent = "Your recording is ready";
   el.resultsHeading.className = "results-heading neutral";
   el.resultsMessage.textContent = "Watch yourself next to the signer and compare.";
@@ -717,39 +777,88 @@ function setupReplay(youUrl, youLabel, sample = false) {
   }
 }
 
+function fillChips(container, tokens, emptyText) {
+  container.innerHTML = "";
+  if (!tokens.length) {
+    const chip = document.createElement("span");
+    chip.className = "word-chip none";
+    chip.textContent = emptyText;
+    container.appendChild(chip);
+    return;
+  }
+  tokens.forEach((tok) => {
+    const chip = document.createElement("span");
+    chip.className = "word-chip " + tok.status;
+    chip.textContent = tok.word + (tok.status === "missed" ? "\u00a0✗" : tok.status === "extra" ? "\u00a0+" : tok.status === "matched" || tok.status === "equivalent" ? "\u00a0✓" : "");
+    if (tok.status === "missed") chip.title = "Missed";
+    if (tok.status === "extra") chip.title = "Extra word";
+    if (tok.status === "equivalent") chip.title = "Counted as the same meaning";
+    container.appendChild(chip);
+  });
+}
+
+function renderGradeCard(grade, bestInfo) {
+  el.gradeCard.hidden = false;
+  el.gradeCard.dataset.band = grade.band;
+  el.gradeScore.textContent = grade.score + "%";
+  el.gradeBadge.textContent = grade.badge;
+  el.gradeMessage.textContent = grade.message;
+  el.gradeCard.setAttribute("aria-label", "Grade " + grade.score + " percent. " + grade.badge + ".");
+
+  if (bestInfo) {
+    el.gradeBest.hidden = false;
+    el.gradeBest.textContent = (bestInfo.isNewBest && bestInfo.best > 0 ? "New best for this sign! · " : "") +
+      "Your best on this sign: " + bestInfo.best + "%" + (bestInfo.mastered ? " · ✓ Mastered" : "");
+  } else {
+    el.gradeBest.hidden = true;
+  }
+
+  // Target vs. what Sign-Speak saw, side by side (always shown so the grade is explainable).
+  el.gradeCompare.hidden = false;
+  fillChips(el.gradeTargetWords, grade.targetWords, grade.target);
+  fillChips(el.gradeRecognizedWords, grade.recognizedWords, grade.recognizedClearly ? "(Nothing recognized)" : "No sign recognized clearly");
+  el.gradeLegend.hidden = grade.band === "passed" && !grade.targetWords.some((t) => t.status !== "matched");
+
+  el.gradeTipsList.innerHTML = "";
+  grade.tips.forEach((tip) => {
+    const li = document.createElement("li");
+    li.textContent = tip;
+    el.gradeTipsList.appendChild(li);
+  });
+  el.gradeTips.hidden = grade.tips.length === 0;
+}
+
 function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false } = {}) {
   const { phrase } = currentPhrase();
-  const evaluation = evaluateAttempt({
+  const grade = gradeAttempt({
     target: phrase.target,
     acceptedVariants: phrase.acceptedVariants || [],
     recognizedText: apiResult.text,
     confidence: apiResult.confidence,
   });
+  const evaluation = grade.evaluation;
 
+  let bestInfo = null;
   if (!sample) {
-    appState = recordPracticeAttempt(appState, { phraseId: phrase.id, matched: evaluation.outcome === "matched" });
+    appState = recordPracticeAttempt(appState, { phraseId: phrase.id, matched: false });
+    bestInfo = recordGrade(appState, progressKey(phrase), grade.score);
+    appState = bestInfo.state;
     renderPhraseCards();
+    renderMasterySummary();
   }
 
   let heading;
-  let message;
-  if (evaluation.outcome === "matched") {
-    heading = "Great job! Your sign was understood. 🎉";
-    message = "The sign checker understood “" + phrase.target + "”. Keep going!";
-  } else if (evaluation.outcome === "unclear") {
-    heading = "Good try! Let’s look together.";
-    message = "The sign checker wasn’t sure this time. Watch the signer again, go slowly, and keep your hands and face in view.";
-  } else {
-    heading = "Nice effort! Let’s practice once more.";
-    message = "The sign checker understood something different. Watch the signer side by side with your video and copy it again.";
-  }
-  if (sample) {
-    heading = evaluation.outcome === "matched" ? "Sample checked: understood! 🎉" : "Sample checked";
-    message = "This is the sample clip being checked, so you can see how feedback looks.";
-  }
+  if (grade.band === "passed") heading = "Great job! Your sign was understood. 🎉";
+  else if (grade.band === "almost") heading = "Good try! You’re almost there.";
+  else heading = "Nice effort! Let’s practice once more.";
+  if (sample) heading = grade.band === "passed" ? "Sample checked: understood! 🎉" : "Sample checked";
   el.resultsHeading.textContent = heading;
-  el.resultsHeading.className = "results-heading " + evaluation.outcome;
-  el.resultsMessage.textContent = message;
+  el.resultsHeading.className = "results-heading " + grade.band;
+  el.resultsMessage.textContent = sample
+    ? "This is the sample clip being checked, so you can see how your grade looks."
+    : "Here is your grade for this try.";
+
+  renderGradeCard(grade, bestInfo);
 
   el.resultTarget.textContent = phrase.target;
   el.resultRecognized.textContent = evaluation.recognizedText || "(Nothing recognized)";
@@ -764,8 +873,9 @@ function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false 
 
   setupReplay(replayUrl, youLabel, sample);
 
-  const total = PRACTICE_DECKS.reduce((s, d) => s + d.phrases.length, 0);
-  el.progressLine.textContent = "Words learned so far: " + appState.masteredIds.length + " of " + total + ".";
+  const total = PRACTICE_DECKS.reduce((s2, d) => s2 + d.phrases.length, 0);
+  const mastered = PRACTICE_DECKS.flatMap((d) => d.phrases).filter((p) => appState.masteredIds.includes(p.id) || (getBestGrade(appState, p.id) ?? -1) >= 90).length;
+  el.progressLine.textContent = "Signs mastered so far: " + mastered + " of " + total + ".";
 
   el.results.hidden = false;
   el.results.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "nearest" });
@@ -835,7 +945,22 @@ el.speedBtns.forEach((b) => b.addEventListener("click", () => {
   speed = SPEED_OPTIONS.includes(next) ? next : DEFAULT_SPEED;
   syncAvatarControls();
 }));
-el.btnMirror.addEventListener("click", () => { mirrorSigner = !mirrorSigner; syncMirror(); });
+[el.orientSide, el.orientFace].forEach((btn, i, all) => {
+  btn.addEventListener("click", () => setOrientation(btn.dataset.orientation));
+  btn.addEventListener("keydown", (ev) => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key)) return;
+    ev.preventDefault();
+    const next = ev.key === "Home" ? all[0] : ev.key === "End" ? all[all.length - 1] : all[(i + 1) % all.length];
+    setOrientation(next.dataset.orientation);
+    next.focus();
+  });
+});
+el.btnResetProgress.addEventListener("click", () => {
+  if (!window.confirm("Reset your saved grades and mastered signs on this device? This cannot be undone.")) return;
+  appState = resetProgress(appState);
+  renderPhraseCards();
+  renderMasterySummary();
+});
 
 // Re-apply the chosen speed whenever a video (re)loads, starts, loops back, or the browser resets the rate.
 for (const v of [el.avatarVideo, el.replayAvatarVideo, el.replayYouVideo]) {
@@ -871,6 +996,7 @@ renderTopicPills();
 renderPhraseCards();
 renderActivePhrase();
 renderSignerChoices();
+renderMasterySummary();
 syncMirror();
 syncAvatarControls();
 loadUpstreamAvatars();
