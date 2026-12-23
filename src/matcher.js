@@ -117,31 +117,22 @@ export function compareWords(targetText, recognizedText) {
  * Returns one of 3 clear, honest outcomes:
  *  - "matched": Recognized as your target
  *  - "different": Recognized as something else
- *  - "unclear": Couldn't read that clearly (low confidence or empty text)
+ *  - "unclear": Nothing recognized (empty text), or low-confidence text that does not match the target
+ *
+ * Low confidence alone never overrides a real match: if Sign-Speak's text matches the target
+ * (or an accepted variant), the result is "matched" and lowConfidence is flagged so the UI can
+ * say so transparently. The recognized text is always preserved.
  */
 export function evaluateAttempt({ target, acceptedVariants = [], recognizedText = "", confidence = null }) {
   const trimmed = String(recognizedText ?? "").trim();
   const numericConf = typeof confidence === "number" && Number.isFinite(confidence) ? confidence : null;
-
-  if (!trimmed || (numericConf !== null && numericConf < LOW_CONFIDENCE_THRESHOLD)) {
-    return {
-      outcome: "unclear",
-      headline: "Couldn't read that clearly yet",
-      summary:
-        "Sign-Speak wasn't confident enough in this clip. Try brightening your front lighting, stepping slightly back so both hands stay in frame, and signing at a natural conversational pace.",
-      score: 0,
-      confidence: numericConf,
-      recognizedText: trimmed,
-      comparison: compareWords(target, trimmed),
-      matchedVariant: null,
-    };
-  }
+  const lowConfidence = numericConf !== null && numericConf < LOW_CONFIDENCE_THRESHOLD;
 
   const candidates = [target, ...acceptedVariants].filter(Boolean);
   let best = null;
   for (const candidate of candidates) {
     const comp = compareWords(candidate, trimmed);
-    const exactNorm = normalizeText(candidate) === normalizeText(trimmed);
+    const exactNorm = normalizeText(candidate) === normalizeText(trimmed) && normalizeText(trimmed) !== "";
     const score = exactNorm ? 1 : comp.f1;
     if (!best || score > best.score) {
       best = { candidate, comp, score, exactNorm };
@@ -150,7 +141,22 @@ export function evaluateAttempt({ target, acceptedVariants = [], recognizedText 
 
   // Primary visual diff is always shown against the main target phrase unless a variant matched cleanly
   const primaryDiff = compareWords(target, trimmed);
-  const isMatch = best && (best.exactNorm || best.score >= 0.78 || (best.comp.recall >= 0.85 && best.comp.precision >= 0.65));
+  const isMatch = Boolean(trimmed) && Boolean(best) && (best.exactNorm || best.score >= 0.78 || (best.comp.recall >= 0.85 && best.comp.precision >= 0.65));
+
+  if (!trimmed || (lowConfidence && !isMatch)) {
+    return {
+      outcome: "unclear",
+      headline: "Couldn't read that clearly yet",
+      summary:
+        "Sign-Speak wasn't confident enough in this clip. Try brightening your front lighting, stepping slightly back so both hands stay in frame, and signing at a natural conversational pace.",
+      score: 0,
+      confidence: numericConf,
+      lowConfidence,
+      recognizedText: trimmed,
+      comparison: primaryDiff,
+      matchedVariant: null,
+    };
+  }
 
   if (isMatch) {
     return {
@@ -160,6 +166,7 @@ export function evaluateAttempt({ target, acceptedVariants = [], recognizedText 
         "IRIS 5 recognized your signing with the same meaning as the target phrase. Great natural clarity!",
       score: Math.round(best.score * 100),
       confidence: numericConf,
+      lowConfidence,
       recognizedText: trimmed,
       comparison: primaryDiff,
       matchedVariant: best.candidate,
@@ -173,6 +180,7 @@ export function evaluateAttempt({ target, acceptedVariants = [], recognizedText 
       "IRIS 5 read clear signing, but interpreted it differently than the target phrase. Compare the words below, adjust framing or pace, and try another natural take.",
     score: Math.round((best?.score || 0) * 100),
     confidence: numericConf,
+    lowConfidence,
     recognizedText: trimmed,
     comparison: primaryDiff,
     matchedVariant: null,

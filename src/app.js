@@ -24,7 +24,7 @@ import {
 } from "./recording.js";
 
 const MAX_RECORD_SECONDS = 8;
-const RECORD_HELP_HTML = "<strong>3-2-1 countdown, then up to " + MAX_RECORD_SECONDS + " seconds to sign. Tap Stop when done.</strong>";
+const RECORD_HELP_HTML = "<strong>3-2-1 countdown, then up to " + MAX_RECORD_SECONDS + " seconds to sign. Tap Stop when done.</strong> Aim for about 3 seconds \u2014 pause a beat before and after your sign.";
 
 // Auto-stop and submit before the clip gets close to the 10 MB upload limit.
 // (Without a timeslice the recorder hands over one blob at stop, so the hard check is the post-stop guard below.)
@@ -130,6 +130,7 @@ const el = {
   gradeBadge: $("grade-badge"),
   gradeMessage: $("grade-message"),
   gradeBest: $("grade-best"),
+  gradeNote: $("grade-note"),
   gradeCompare: $("grade-compare"),
   gradeTargetWords: $("grade-target-words"),
   gradeRecognizedWords: $("grade-recognized-words"),
@@ -747,7 +748,7 @@ async function checkRecording() {
     showStatus("Your recording is over the 10 MB upload limit, so it was not sent. Please record a shorter clip (up to " + MAX_RECORD_SECONDS + " seconds) and try again." + (tag ? " " + tag : ""), true);
     return;
   }
-  showStatus("Checking your sign… this usually takes 10–25 seconds.");
+  showStatus("Checking your sign… this usually takes 10–25 seconds." + (recordedDuration > 0 ? " (Your clip: " + recordedDuration.toFixed(1) + "s)" : ""));
   try {
     const result = await translateClipViaProxy({
       baseUrl: appState.proxyUrl,
@@ -759,7 +760,7 @@ async function checkRecording() {
     hideStatus();
     if (lastReplayObjectUrl) URL.revokeObjectURL(lastReplayObjectUrl);
     lastReplayObjectUrl = URL.createObjectURL(recordedBlob);
-    renderResults(result, { replayUrl: lastReplayObjectUrl, youLabel: "You" });
+    renderResults(result, { replayUrl: lastReplayObjectUrl, youLabel: "You", durationSeconds: recordedDuration });
   } catch (err) {
     if (isUnreadableVideoError(err)) {
       // Show the plain-English message plus a compact, non-sensitive tag (format, size, length)
@@ -915,7 +916,15 @@ function renderGradeCard(grade, bestInfo) {
   // Target vs. what Sign-Speak saw, side by side (always shown so the grade is explainable).
   el.gradeCompare.hidden = false;
   fillChips(el.gradeTargetWords, grade.targetWords, grade.target);
-  fillChips(el.gradeRecognizedWords, grade.recognizedWords, grade.recognizedClearly ? "(Nothing recognized)" : "No sign recognized clearly");
+  // Never hide text Sign-Speak returned, even at low confidence.
+  fillChips(el.gradeRecognizedWords, grade.recognizedWords, "(Nothing recognized)");
+  if (grade.note) {
+    el.gradeNote.textContent = grade.note;
+    el.gradeNote.hidden = false;
+  } else {
+    el.gradeNote.textContent = "";
+    el.gradeNote.hidden = true;
+  }
   el.gradeLegend.hidden = grade.band === "passed";
 
   el.gradeTipsList.innerHTML = "";
@@ -927,13 +936,14 @@ function renderGradeCard(grade, bestInfo) {
   el.gradeTips.hidden = grade.tips.length === 0;
 }
 
-function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false } = {}) {
+function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false, durationSeconds = null } = {}) {
   const { phrase } = currentPhrase();
   const grade = gradeAttempt({
     target: phrase.target,
     acceptedVariants: phrase.acceptedVariants || [],
     recognizedText: apiResult.text,
     confidence: apiResult.confidence,
+    durationSeconds: sample ? null : durationSeconds,
   });
   const evaluation = grade.evaluation;
 

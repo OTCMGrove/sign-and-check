@@ -366,6 +366,7 @@ html.reduced-motion *, html.reduced-motion *::before, html.reduced-motion *::aft
 .grade-card[data-band="try-again"] .grade-badge { background: #c8553d; }
 .grade-message { margin: .4rem 0 0; font-weight: 600; }
 .grade-best { margin: .25rem 0 0; font-size: .9rem; color: var(--ink-muted); font-weight: 600; }
+.grade-note { margin: .3rem 0 0; font-size: .88rem; color: var(--ink-muted); }
 .grade-compare { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: .8rem; }
 .grade-col { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .5rem .65rem; min-width: 0; }
 .grade-col-title { display: block; font-size: .8rem; font-weight: 700; color: var(--ink-muted); margin-bottom: .3rem; text-transform: uppercase; letter-spacing: .03em; }
