@@ -45,8 +45,12 @@ let referenceToken = 0;
 let currentReferenceUrl = null;
 let lastReplayObjectUrl = null;
 let loopOn = true;
-let speed = 1;
+const SPEED_OPTIONS = [0.25, 0.35, 0.5, 0.75, 1];
+const DEFAULT_SPEED = 0.5;
+let speed = DEFAULT_SPEED;
 let avatarHidden = false;
+let mirrorSigner = true; // Mirror view On by default: signer is flipped to match the mirrored selfie camera.
+let replayYouIsSample = false;
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -94,6 +98,7 @@ const el = {
   btnLoop: $("btn-loop"),
   speedBtns: Array.from(document.querySelectorAll(".speed-btn")),
   btnHideAvatar: $("btn-hide-avatar"),
+  btnMirror: $("btn-mirror"),
   practiceNote: $("practice-note"),
 
   btnRecord: $("btn-record"),
@@ -387,6 +392,16 @@ function showAvatarMessage(message, { retry = false } = {}) {
   el.avatarMessage.hidden = false;
 }
 
+/** Keeps the chosen speed on a video. defaultPlaybackRate matters because browsers reset
+ *  playbackRate to defaultPlaybackRate whenever a new source finishes loading (Safari/Chrome, incl. mobile). */
+function applySpeed(v, rate = speed) {
+  if (!v) return;
+  try {
+    if (v.defaultPlaybackRate !== rate) v.defaultPlaybackRate = rate;
+    if (v.playbackRate !== rate) v.playbackRate = rate;
+  } catch {}
+}
+
 function setAvatarVideoSource(url) {
   const v = el.avatarVideo;
   try { v.pause(); } catch {}
@@ -396,10 +411,10 @@ function setAvatarVideoSource(url) {
   v.src = url;
   v.loop = loopOn;
   v.load();
-  v.playbackRate = speed;
+  applySpeed(v);
   currentReferenceUrl = url;
   const playNow = () => {
-    v.playbackRate = speed;
+    applySpeed(v);
     v.play().catch(() => {});
   };
   if (v.readyState >= 1) playNow();
@@ -473,9 +488,22 @@ function restartAvatar({ play = true } = {}) {
   if (!currentReferenceUrl) return;
   try {
     v.currentTime = 0;
-    v.playbackRate = speed;
+    applySpeed(v);
     if (play) v.play().catch(() => {});
   } catch {}
+  applySpeed(el.replayAvatarVideo);
+}
+
+function syncMirror() {
+  el.btnMirror.setAttribute("aria-pressed", String(mirrorSigner));
+  el.btnMirror.textContent = "Mirror view: " + (mirrorSigner ? "On" : "Off");
+  el.avatarVideo.classList.toggle("mirrored", mirrorSigner);
+  el.replayAvatarVideo.classList.toggle("mirrored", mirrorSigner);
+  // The learner's own recording is always shown mirrored, exactly like the live mirrored camera preview.
+  // The sample clip is another signer, so it follows the signer's Mirror view setting instead.
+  el.recordedPreview.classList.add("mirrored");
+  el.replayYouVideo.classList.toggle("mirrored", replayYouIsSample ? mirrorSigner : true);
+  el.stage.classList.toggle("mirror-on", mirrorSigner);
 }
 
 function syncAvatarControls() {
@@ -483,7 +511,10 @@ function syncAvatarControls() {
   el.btnLoop.textContent = "Loop: " + (loopOn ? "On" : "Off");
   el.avatarVideo.loop = loopOn;
   el.speedBtns.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === speed)));
-  el.avatarVideo.playbackRate = speed;
+  applySpeed(el.avatarVideo);
+  applySpeed(el.replayAvatarVideo);
+  applySpeed(el.replayYouVideo);
+  syncMirror();
   el.btnHideAvatar.setAttribute("aria-pressed", String(avatarHidden));
   el.btnHideAvatar.textContent = avatarHidden ? "Show avatar" : "Hide avatar (test from memory)";
   el.avatarVideo.style.visibility = avatarHidden ? "hidden" : "visible";
@@ -634,7 +665,7 @@ function showLocalReplayOnly(blob) {
   el.resultsHeading.textContent = "Your recording is ready";
   el.resultsHeading.className = "results-heading neutral";
   el.resultsMessage.textContent = "Watch yourself next to the signer and compare.";
-  setupReplay(lastReplayObjectUrl, "You");
+  setupReplay(lastReplayObjectUrl, "You", false);
   const { phrase } = currentPhrase();
   el.resultTarget.textContent = phrase.target;
   el.resultRecognized.textContent = "(Not checked in Demo / Sample Mode)";
@@ -671,7 +702,9 @@ function resetResults() {
   try { el.replayAvatarVideo.pause(); el.replayYouVideo.pause(); } catch {}
 }
 
-function setupReplay(youUrl, youLabel) {
+function setupReplay(youUrl, youLabel, sample = false) {
+  replayYouIsSample = Boolean(sample);
+  syncMirror();
   el.replayYouLabel.textContent = youLabel;
   el.replayYouVideo.src = youUrl;
   if (currentReferenceUrl) {
@@ -729,7 +762,7 @@ function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false 
     el.resultWords.appendChild(chip);
   });
 
-  setupReplay(replayUrl, youLabel);
+  setupReplay(replayUrl, youLabel, sample);
 
   const total = PRACTICE_DECKS.reduce((s, d) => s + d.phrases.length, 0);
   el.progressLine.textContent = "Words learned so far: " + appState.masteredIds.length + " of " + total + ".";
@@ -741,7 +774,7 @@ function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false 
 function playBothReplays() {
   [el.replayAvatarVideo, el.replayYouVideo].forEach((v) => {
     if (v.hidden || v.closest("[hidden]")) return;
-    try { v.currentTime = 0; v.playbackRate = speed; v.play().catch(() => {}); } catch {}
+    try { v.currentTime = 0; applySpeed(v); v.play().catch(() => {}); } catch {}
   });
 }
 
@@ -797,7 +830,20 @@ el.customForm.addEventListener("submit", submitCustomText);
 
 el.btnReplayAvatar.addEventListener("click", () => restartAvatar());
 el.btnLoop.addEventListener("click", () => { loopOn = !loopOn; syncAvatarControls(); });
-el.speedBtns.forEach((b) => b.addEventListener("click", () => { speed = Number(b.dataset.speed) || 1; syncAvatarControls(); }));
+el.speedBtns.forEach((b) => b.addEventListener("click", () => {
+  const next = Number(b.dataset.speed);
+  speed = SPEED_OPTIONS.includes(next) ? next : DEFAULT_SPEED;
+  syncAvatarControls();
+}));
+el.btnMirror.addEventListener("click", () => { mirrorSigner = !mirrorSigner; syncMirror(); });
+
+// Re-apply the chosen speed whenever a video (re)loads, starts, loops back, or the browser resets the rate.
+for (const v of [el.avatarVideo, el.replayAvatarVideo, el.replayYouVideo]) {
+  for (const evt of ["loadedmetadata", "loadeddata", "canplay", "play", "playing", "seeked", "ratechange"]) {
+    v.addEventListener(evt, () => applySpeed(v));
+  }
+}
+el.avatarVideo.addEventListener("ended", () => applySpeed(el.avatarVideo));
 el.btnHideAvatar.addEventListener("click", () => { avatarHidden = !avatarHidden; syncAvatarControls(); });
 el.btnAvatarRetry.addEventListener("click", () => loadReference({ force: true }));
 el.avatarVideo.addEventListener("error", () => {
@@ -825,6 +871,7 @@ renderTopicPills();
 renderPhraseCards();
 renderActivePhrase();
 renderSignerChoices();
+syncMirror();
 syncAvatarControls();
 loadUpstreamAvatars();
 loadReference();

@@ -174,7 +174,7 @@ test("index.html offers the custom phrase text box and the 1-2-3 Copy & Sign Alo
   for (const id of ["avatar-video", "camera-preview", "btn-record", "btn-stop", "btn-loop", "btn-hide-avatar", "btn-sample", "replay-avatar-video", "replay-you-video"]) {
     assert.ok(html.includes('id="' + id + '"'), id);
   }
-  for (const sp of ["0.5", "0.75", "1"]) assert.ok(html.includes('data-speed="' + sp + '"'), sp);
+  for (const sp of ["0.25", "0.35", "0.5", "0.75", "1"]) assert.ok(html.includes('data-speed="' + sp + '"'), sp);
   assert.ok(html.includes("Hide avatar (test from memory)"));
   assert.ok(html.includes("Try Sample Clip"));
 });
@@ -209,4 +209,61 @@ test("resolveReferenceSource: demo clips per avatar for Hello, session cache, li
   const sess = new Map([[cacheKey("Book", "v2-subject-1"), { url: "x" }]]);
   assert.equal(resolveReferenceSource({ phraseId: "family-book", text: "book ", avatar: "v2-subject-1", demoMode: false, sessionCache: sess }), "session");
   assert.notEqual(cacheKey("Book", "default-male"), cacheKey("Book", "default-female"));
+});
+
+import { readFileSync as rf } from "node:fs";
+const htmlSrc = rf(new URL("../frontend/index.html", import.meta.url), "utf8");
+const appSrc = rf(new URL("../frontend/src/app.js", import.meta.url), "utf8");
+const cssSrc = rf(new URL("../frontend/styles/main.css", import.meta.url), "utf8");
+
+test("speed options are 0.25x, 0.35x, 0.5x, 0.75x, 1x and 0.5x is the default", () => {
+  const btns = [...htmlSrc.matchAll(/<button[^>]*class="[^"]*speed-btn[^"]*"[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(btns.map((b) => b.match(/data-speed="([\d.]+)"/)[1]), ["0.25", "0.35", "0.5", "0.75", "1"]);
+  const pressed = btns.filter((b) => b.includes('aria-pressed="true"')).map((b) => b.match(/data-speed="([\d.]+)"/)[1]);
+  assert.deepEqual(pressed, ["0.5"]);
+  assert.match(appSrc, /const DEFAULT_SPEED = 0\.5;/);
+  assert.match(appSrc, /let speed = DEFAULT_SPEED;/);
+  assert.match(appSrc, /const SPEED_OPTIONS = \[0\.25, 0\.35, 0\.5, 0\.75, 1\];/);
+  // defaultPlaybackRate is set too, so browsers (incl. mobile Safari) don't reset to 1x when a new clip loads
+  assert.match(appSrc, /v\.defaultPlaybackRate = rate/);
+  assert.match(appSrc, /"loadedmetadata", "loadeddata", "canplay", "play", "playing", "seeked", "ratechange"/);
+});
+
+test("Mirror view toggle exists on the stage controls, defaults On, and flips only the signer display", () => {
+  assert.match(htmlSrc, /<button type="button" id="btn-mirror"[^>]*aria-pressed="true"[^>]*>Mirror view: On<\/button>/);
+  assert.match(htmlSrc, /<video id="avatar-video" class="mirrored"/);
+  assert.match(htmlSrc, /<video id="replay-avatar-video" class="mirrored"/);
+  assert.match(appSrc, /let mirrorSigner = true;/);
+  assert.match(appSrc, /el\.avatarVideo\.classList\.toggle\("mirrored", mirrorSigner\)/);
+  assert.match(cssSrc, /video\.mirrored \{ transform: scaleX\(-1\); \}/);
+  assert.match(cssSrc, /#camera-preview \{ transform: scaleX\(-1\); \}/);
+  assert.match(htmlSrc, /<video id="recorded-preview" class="mirrored"/);
+});
+
+test("the recording sent to Sign-Speak is the raw, unmirrored camera stream (no canvas flip)", () => {
+  assert.match(appSrc, /mediaRecorder = new MediaRecorder\(mediaStream,/);
+  assert.doesNotMatch(appSrc, /canvas|drawImage|captureStream/i);
+  assert.match(appSrc, /blob: recordedBlob,/);
+});
+
+test("mobile/DOM order: video panes, then Record bar, then speed/mirror controls, then signer picker", () => {
+  const pos = (needle) => {
+    const i = htmlSrc.indexOf(needle);
+    assert.ok(i >= 0, "missing " + needle);
+    return i;
+  };
+  const stage = pos('id="stage"');
+  const camera = pos('id="camera-pane"');
+  const record = pos('id="btn-record"');
+  const controls = pos('class="avatar-controls"');
+  const signer = pos('class="signer-row"');
+  const status = pos('id="status-banner"');
+  assert.ok(stage < camera && camera < record, "Record must come right after both video panes");
+  assert.ok(record < controls, "Record must be above speed/mirror controls");
+  assert.ok(controls < signer, "signer picker after secondary controls");
+  assert.ok(signer < status);
+  assert.equal((htmlSrc.match(/id="btn-record"/g) || []).length, 1);
+  assert.equal((htmlSrc.match(/class="signer-row"/g) || []).length, 1);
+  // Phone layout keeps signer above camera and sizes panes so both + Record fit on one screen
+  assert.match(cssSrc, /#step-2 \.stage \.pane-media \{ aspect-ratio: auto; height: min\(27svh, 225px\); \}/);
 });
