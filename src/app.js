@@ -15,20 +15,21 @@ import {
   DEMO_HELLO_CLIPS,
 } from "./avatars.js";
 import { checkProxyHealth, translateClipViaProxy, generateReferenceSignViaProxy } from "./api.js";
+import {
+  recordingFilename,
+  preferredRecordingTypes,
+  recordingDiagnosticTag,
+  isUnreadableVideoError,
+  UNREADABLE_VIDEO_MESSAGE,
+} from "./recording.js";
 
 const MAX_RECORD_SECONDS = 8;
 const RECORD_HELP_HTML = "<strong>3-2-1 countdown, then up to " + MAX_RECORD_SECONDS + " seconds to sign. Tap Stop when done.</strong>";
 
-/** iPhone/iPad Safari records MP4; everything else usually records WebM. Name the upload to match. */
-function recordingFilename(blob) {
-  const type = String(blob?.type || "").toLowerCase();
-  if (type.includes("mp4")) return "my-sign.mp4";
-  if (type.includes("quicktime") || type.includes("mov")) return "my-sign.mov";
-  return "my-sign.webm";
-}
 // Auto-stop and submit before the clip gets close to the 10 MB upload limit.
+// (Without a timeslice the recorder hands over one blob at stop, so the hard check is the post-stop guard below.)
 const SAFE_RECORD_BYTES = 8.5 * 1024 * 1024;
-const RECORD_TIMESLICE_MS = 250;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const RECORD_VIDEO_BPS = 1_000_000;
 let recordedBytes = 0;
 const CUSTOM_MAX_CHARS = 120;
@@ -652,7 +653,8 @@ async function startRecordingFlow() {
   recordedChunks = [];
   recordedBlob = null;
   recordedBytes = 0;
-  const mimeCandidates = ["video/webm;codecs=vp8", "video/webm", "video/mp4"];
+  // iPhone/iPad/Safari prefer MP4 (every MP4 we tested was accepted); Chrome/Android keep WebM VP8.
+  const mimeCandidates = preferredRecordingTypes();
   const mimeType = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
   // Phone-friendly ~1 Mbps so clips stay small. Fall back if a browser rejects the bitrate option.
   const optionAttempts = [];
@@ -698,7 +700,10 @@ async function startRecordingFlow() {
     checkRecording();
   };
 
-  mediaRecorder.start(RECORD_TIMESLICE_MS);
+  // Record as ONE finished file: no timeslice.
+  // A timeslice writes WebM in chunks, and chunked WebM has no EBML Duration header.
+  // Sign-Speak then rejects the clip as unreadable (HTTP 422 file_rejected) and no Grade Card appears.
+  mediaRecorder.start();
   isRecording = true;
   // Copy & Sign Along: restart the signer in sync with the recording.
   el.avatarVideo.loop = loopOn;
@@ -736,6 +741,12 @@ async function checkRecording() {
     showLocalReplayOnly(recordedBlob);
     return;
   }
+  // Final size guard before upload (the Worker's limit is 10 MB).
+  if (recordedBlob.size > MAX_UPLOAD_BYTES) {
+    const tag = recordingDiagnosticTag({ type: recordedBlob.type, sizeBytes: recordedBlob.size, durationSeconds: recordedDuration });
+    showStatus("Your recording is over the 10 MB upload limit, so it was not sent. Please record a shorter clip (up to " + MAX_RECORD_SECONDS + " seconds) and try again." + (tag ? " " + tag : ""), true);
+    return;
+  }
   showStatus("Checking your sign… this usually takes 10–25 seconds.");
   try {
     const result = await translateClipViaProxy({
@@ -750,7 +761,14 @@ async function checkRecording() {
     lastReplayObjectUrl = URL.createObjectURL(recordedBlob);
     renderResults(result, { replayUrl: lastReplayObjectUrl, youLabel: "You" });
   } catch (err) {
-    showStatus((err?.message || "Could not check your sign.") + " Press Record to try again.", true);
+    if (isUnreadableVideoError(err)) {
+      // Show the plain-English message plus a compact, non-sensitive tag (format, size, length)
+      // so a failed phone re-test tells us exactly what was uploaded.
+      const tag = recordingDiagnosticTag({ type: recordedBlob?.type, sizeBytes: recordedBlob?.size, durationSeconds: recordedDuration });
+      showStatus(UNREADABLE_VIDEO_MESSAGE + (tag ? " " + tag : "") + " Press Record to try again.", true);
+    } else {
+      showStatus((err?.message || "Could not check your sign.") + " Press Record to try again.", true);
+    }
   }
 }
 
