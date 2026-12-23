@@ -80,7 +80,7 @@ Live demo on GitHub Pages: `https://otcmgrove.github.io/sign-and-check/` (publis
 ## Security, Privacy & Attribution
 
 - **API Key Protection:** `SIGNSPEAK_API_KEY` lives strictly in Cloudflare Worker secrets, is never sent to the browser, and is automatically scrubbed from any upstream error response.
-- **Abuse Controls:** Strict `ALLOWED_ORIGINS` CORS lock, 5 MB upload cap, 15-second clip cap, hashed-IP per-visitor daily rate limit (20/day), and global daily input-seconds budget cap (600 s/day).
+- **Abuse Controls:** Strict `ALLOWED_ORIGINS` CORS lock, 10 MB upload cap, 15-second clip cap, hashed-IP per-visitor daily rate limit (20/day), and global daily input-seconds budget cap (600 s/day).
 - **Consent & Privacy:** Camera access is never requested automatically; learners must explicitly confirm consent before enabling video-only capture (audio is never recorded) or uploading a video. Progress and streaks are stored strictly in browser `localStorage`.
 - **Sample Video Attribution:** *"ASL BOOK"* by **Richard Goodrow**, sourced from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv) and licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0). Converted from OGV to MP4 with audio removed.
 - **Honest Feedback Framing:** Sign & Check measures whether Sign-Speak IRIS 5 understood your signing as the target English phrase — it never claims to grade handshape or regional ASL variation.

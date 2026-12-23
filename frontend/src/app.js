@@ -16,7 +16,21 @@ import {
 } from "./avatars.js";
 import { checkProxyHealth, translateClipViaProxy, generateReferenceSignViaProxy } from "./api.js";
 
-const MAX_RECORD_SECONDS = 12;
+const MAX_RECORD_SECONDS = 8;
+const RECORD_HELP_HTML = "<strong>3-2-1 countdown, then up to " + MAX_RECORD_SECONDS + " seconds to sign. Tap Stop when done.</strong>";
+
+/** iPhone/iPad Safari records MP4; everything else usually records WebM. Name the upload to match. */
+function recordingFilename(blob) {
+  const type = String(blob?.type || "").toLowerCase();
+  if (type.includes("mp4")) return "my-sign.mp4";
+  if (type.includes("quicktime") || type.includes("mov")) return "my-sign.mov";
+  return "my-sign.webm";
+}
+// Auto-stop and submit before the clip gets close to the 10 MB upload limit.
+const SAFE_RECORD_BYTES = 8.5 * 1024 * 1024;
+const RECORD_TIMESLICE_MS = 250;
+const RECORD_VIDEO_BPS = 1_000_000;
+let recordedBytes = 0;
 const CUSTOM_MAX_CHARS = 120;
 
 const TOPIC_ORDER = [
@@ -104,8 +118,9 @@ const el = {
   orientSide: $("orient-side"),
   orientFace: $("orient-face"),
   orientationHelp: $("orientation-help"),
-  signerOrientBadge: $("signer-orient-badge"),
-  youOrientBadge: $("you-orient-badge"),
+  recProgress: $("rec-progress"),
+  recProgressFill: $("rec-progress-fill"),
+  recordHelp: $("record-help"),
   masterySummaryText: $("mastery-summary-text"),
   masteryBarFill: $("mastery-bar-fill"),
   btnResetProgress: $("btn-reset-progress"),
@@ -545,8 +560,6 @@ function syncMirror() {
     btn.tabIndex = on ? 0 : -1;
   }
   el.orientationHelp.textContent = d.help;
-  el.signerOrientBadge.textContent = d.signerBadge;
-  el.youOrientBadge.textContent = d.youBadge;
   el.avatarVideo.classList.toggle("mirrored", d.signerMirrored);
   el.replayAvatarVideo.classList.toggle("mirrored", d.replaySignerMirrored);
   // The learner's own view (live preview and recording playback) stays mirrored in both modes,
@@ -598,7 +611,7 @@ async function enableCamera() {
     return false;
   }
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 960 } }, audio: false });
+    mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } }, audio: false });
     el.cameraPreview.srcObject = mediaStream;
     el.cameraPlaceholder.hidden = true;
     el.cameraPreview.hidden = false;
@@ -629,32 +642,51 @@ async function startRecordingFlow() {
   // 3-2-1 countdown
   el.countdownOverlay.hidden = false;
   const stepMs = prefersReducedMotion() ? 600 : 750;
-  for (const step of ["3", "2", "1", "Go!"]) {
+  for (const step of ["Get ready… 3", "Get ready… 2", "Get ready… 1", "Sign now! (" + MAX_RECORD_SECONDS + "s)"]) {
     el.countdownOverlay.textContent = step;
-    await new Promise((r) => setTimeout(r, step === "Go!" ? 450 : stepMs));
+    await new Promise((r) => setTimeout(r, step.startsWith("Sign now") ? 650 : stepMs));
   }
   el.countdownOverlay.hidden = true;
   el.btnRecord.disabled = false;
 
   recordedChunks = [];
   recordedBlob = null;
+  recordedBytes = 0;
   const mimeCandidates = ["video/webm;codecs=vp8", "video/webm", "video/mp4"];
   const mimeType = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
-  try {
-    mediaRecorder = new MediaRecorder(mediaStream, mimeType ? { mimeType } : undefined);
-  } catch (err) {
+  // Phone-friendly ~1 Mbps so clips stay small. Fall back if a browser rejects the bitrate option.
+  const optionAttempts = [];
+  if (mimeType) optionAttempts.push({ mimeType, videoBitsPerSecond: RECORD_VIDEO_BPS });
+  optionAttempts.push({ videoBitsPerSecond: RECORD_VIDEO_BPS });
+  if (mimeType) optionAttempts.push({ mimeType });
+  optionAttempts.push(undefined);
+  mediaRecorder = null;
+  for (const opts of optionAttempts) {
+    try {
+      mediaRecorder = new MediaRecorder(mediaStream, opts);
+      break;
+    } catch {}
+  }
+  if (!mediaRecorder) {
     showStatus("Recording is not supported in this browser. Try “Try Sample Clip”.", true);
     return;
   }
   const startTime = performance.now();
 
   mediaRecorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+    if (ev.data && ev.data.size > 0) {
+      recordedChunks.push(ev.data);
+      recordedBytes += ev.data.size;
+      // Safety ceiling: stop cleanly and grade what was recorded instead of failing with "too big".
+      if (recordedBytes >= SAFE_RECORD_BYTES && mediaRecorder.state === "recording") mediaRecorder.stop();
+    }
   };
   mediaRecorder.onstop = () => {
     isRecording = false;
     if (recordTimerId) { clearInterval(recordTimerId); recordTimerId = null; }
     el.recBadge.hidden = true;
+    el.recProgress.hidden = true;
+    el.recordHelp.innerHTML = RECORD_HELP_HTML;
     el.btnStop.hidden = true;
     el.btnRecord.hidden = false;
     if (mediaRecorder.__discard) return;
@@ -666,7 +698,7 @@ async function startRecordingFlow() {
     checkRecording();
   };
 
-  mediaRecorder.start();
+  mediaRecorder.start(RECORD_TIMESLICE_MS);
   isRecording = true;
   // Copy & Sign Along: restart the signer in sync with the recording.
   el.avatarVideo.loop = loopOn;
@@ -674,12 +706,17 @@ async function startRecordingFlow() {
   el.btnRecord.hidden = true;
   el.btnStop.hidden = false;
   el.recBadge.hidden = false;
-  el.recTimer.textContent = "0.0s";
-  el.practiceNote.textContent = "Sign along with the signer now!";
+  el.recTimer.textContent = "REC · " + MAX_RECORD_SECONDS.toFixed(1) + "s left";
+  el.recProgress.hidden = false;
+  el.recProgressFill.style.width = "100%";
+  el.recordHelp.innerHTML = "<strong>Signing… tap Stop when done (auto-stops at " + MAX_RECORD_SECONDS + "s).</strong>";
+  el.practiceNote.textContent = "Signing… tap Stop when done (auto-stops at " + MAX_RECORD_SECONDS + "s).";
 
   recordTimerId = setInterval(() => {
     const elapsed = (performance.now() - startTime) / 1000;
-    el.recTimer.textContent = elapsed.toFixed(1) + "s";
+    const remaining = Math.max(0, MAX_RECORD_SECONDS - elapsed);
+    el.recTimer.textContent = "REC · " + remaining.toFixed(1) + "s left";
+    el.recProgressFill.style.width = ((remaining / MAX_RECORD_SECONDS) * 100).toFixed(1) + "%";
     if (elapsed >= MAX_RECORD_SECONDS && mediaRecorder?.state === "recording") mediaRecorder.stop();
   }, 150);
 }
@@ -704,7 +741,7 @@ async function checkRecording() {
     const result = await translateClipViaProxy({
       baseUrl: appState.proxyUrl,
       blob: recordedBlob,
-      filename: "my-sign.webm",
+      filename: recordingFilename(recordedBlob),
       durationSeconds: recordedDuration,
       hint: phrase.hint,
     });

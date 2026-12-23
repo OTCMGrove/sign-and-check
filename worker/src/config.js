@@ -16,7 +16,7 @@ export function getConfig(env = {}) {
     allowedOrigins,
     defaultSlrModel: env.DEFAULT_SLR_MODEL || "iris.5.glance",
     defaultSlgModel: env.DEFAULT_SLG_MODEL || "slg.3.sm",
-    maxUploadBytes: parsePositiveInt(env.MAX_UPLOAD_BYTES, 5 * 1024 * 1024),
+    maxUploadBytes: parsePositiveInt(env.MAX_UPLOAD_BYTES, 10 * 1024 * 1024),
     maxClipSeconds: parsePositiveNumber(env.MAX_CLIP_SECONDS, 15),
     perVisitorDailyLimit: parsePositiveInt(env.PER_VISITOR_DAILY_LIMIT, 20),
     globalDailySecondsBudget: parsePositiveNumber(env.GLOBAL_DAILY_SECONDS_BUDGET, 600),

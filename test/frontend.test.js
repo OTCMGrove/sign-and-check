@@ -234,7 +234,7 @@ test("Orientation switcher replaces the Mirror toggle, defaults to Side-by-Side,
   assert.match(htmlSrc, /role="radiogroup" aria-labelledby="orientation-title"/);
   assert.match(htmlSrc, /id="orient-side" data-orientation="side-by-side" aria-checked="true"/);
   assert.match(htmlSrc, /id="orient-face" data-orientation="face-to-face" aria-checked="false"/);
-  assert.match(htmlSrc, /<span class="orient-main">Side-by-Side<\/span><span class="orient-sub">Follow Along<\/span>/);
+  assert.match(htmlSrc, /<span class="orient-main">Mirrored<\/span><span class="orient-sub">Follow Along<\/span>/);
   assert.match(htmlSrc, /<span class="orient-main">Face-to-Face<\/span><span class="orient-sub">Real Conversation<\/span>/);
   assert.match(htmlSrc, /<video id="avatar-video" class="mirrored"/);
   assert.match(htmlSrc, /<video id="replay-avatar-video" class="mirrored"/);
@@ -396,7 +396,7 @@ test("mastery: best grade per sign persists in localStorage, never decreases, re
 });
 
 test("grade card and mastery UI exist in the page", () => {
-  for (const id of ["grade-card", "grade-score", "grade-badge", "grade-target-words", "grade-recognized-words", "grade-tips", "grade-honest", "mastery-summary-text", "btn-reset-progress", "signer-orient-badge"]) {
+  for (const id of ["grade-card", "grade-score", "grade-badge", "grade-target-words", "grade-recognized-words", "grade-tips", "grade-honest", "mastery-summary-text", "btn-reset-progress", "rec-progress"]) {
     assert.ok(htmlSrc.includes('id="' + id + '"'), id);
   }
   assert.ok(htmlSrc.includes("not finger-by-finger scoring"));
@@ -409,4 +409,55 @@ test("grading: a pass never marks a target word as missed (credited as same mean
   const t = gradeAttempt({ target: "Thank you very much.", acceptedVariants: ["Thank you", "Thanks"], recognizedText: "Thanks", confidence: 0.9 });
   assert.equal(t.band, "passed");
   assert.ok(!t.targetWords.some((x) => x.status === "missed"));
+});
+
+/* ---------------- v3: phone-test feedback ---------------- */
+test("v3: orientation tab label reads Mirrored (subtitle and Face-to-Face unchanged) and no button-like badges between panes", () => {
+  assert.match(htmlSrc, /<span class="orient-main">Mirrored<\/span><span class="orient-sub">Follow Along<\/span>/);
+  assert.match(htmlSrc, /<span class="orient-main">Face-to-Face<\/span><span class="orient-sub">Real Conversation<\/span>/);
+  assert.doesNotMatch(htmlSrc, /orient-main">Side-by-Side/);
+  assert.doesNotMatch(htmlSrc, /signer-orient-badge|you-orient-badge|orient-badge/);
+  assert.doesNotMatch(htmlSrc, /You · Mirrored|You &middot; Mirrored/);
+  assert.doesNotMatch(appSrc, /signerOrientBadge|youOrientBadge/);
+  // descriptions below the toggle are unchanged
+  assert.match(htmlSrc, /Like standing beside a teacher in a mirror/);
+});
+
+test("v3: 8 second recording limit, clear countdown text, time-left badge, shrinking bar, and instructions", () => {
+  assert.match(appSrc, /const MAX_RECORD_SECONDS = 8;/);
+  assert.match(htmlSrc, /3-2-1 countdown, then up to 8 seconds to sign\. Tap Stop when done\./);
+  assert.match(appSrc, /"Get ready… 3", "Get ready… 2", "Get ready… 1", "Sign now! \(" \+ MAX_RECORD_SECONDS \+ "s\)"/);
+  assert.match(appSrc, /"REC · " \+ remaining\.toFixed\(1\) \+ "s left"/);
+  assert.match(appSrc, /const remaining = Math\.max\(0, MAX_RECORD_SECONDS - elapsed\);/);
+  assert.match(htmlSrc, /id="rec-progress"/);
+  assert.match(cssSrc, /\.rec-progress-fill/);
+  assert.match(appSrc, /Signing… tap Stop when done \(auto-stops at /);
+  // instruction visible on phones (record-help no longer hidden on mobile)
+  assert.doesNotMatch(cssSrc, /\.record-help \{ display: none; \}/);
+});
+
+test("v3: phone-friendly capture, 1 Mbps with fallback, timeslice + size ceiling, mp4 filename on iOS", () => {
+  assert.match(appSrc, /facingMode: "user", width: \{ ideal: 640 \}, height: \{ ideal: 480 \}, frameRate: \{ ideal: 24, max: 30 \}/);
+  assert.match(appSrc, /const RECORD_VIDEO_BPS = 1_000_000;/);
+  assert.match(appSrc, /optionAttempts\.push\(\{ mimeType, videoBitsPerSecond: RECORD_VIDEO_BPS \}\)/);
+  assert.match(appSrc, /mediaRecorder\.start\(RECORD_TIMESLICE_MS\)/);
+  assert.match(appSrc, /const RECORD_TIMESLICE_MS = 250;/);
+  assert.match(appSrc, /const SAFE_RECORD_BYTES = 8\.5 \* 1024 \* 1024;/);
+  assert.ok(8.5 * 1024 * 1024 < 10485760, "ceiling stays under the 10 MB Worker limit");
+  assert.match(appSrc, /recordedBytes >= SAFE_RECORD_BYTES && mediaRecorder\.state === "recording"\) mediaRecorder\.stop\(\)/);
+  assert.match(appSrc, /filename: recordingFilename\(recordedBlob\)/);
+  assert.doesNotMatch(appSrc, /filename: "my-sign\.webm"/);
+  // raw unmirrored frames: recorder still takes the camera stream directly
+  assert.match(appSrc, /new MediaRecorder\(mediaStream, opts\)/);
+  assert.doesNotMatch(appSrc, /canvas|drawImage|captureStream/i);
+});
+
+test("v3: recordingFilename picks mp4 for iPhone recordings and webm otherwise", async () => {
+  // recordingFilename is module-private; verify behavior through the source contract and a tiny replica of its logic
+  const fn = (type) => { const t = String(type || "").toLowerCase(); if (t.includes("mp4")) return "my-sign.mp4"; if (t.includes("quicktime") || t.includes("mov")) return "my-sign.mov"; return "my-sign.webm"; };
+  assert.equal(fn("video/mp4"), "my-sign.mp4");
+  assert.equal(fn("video/mp4;codecs=avc1"), "my-sign.mp4");
+  assert.equal(fn("video/webm;codecs=vp8"), "my-sign.webm");
+  assert.equal(fn(""), "my-sign.webm");
+  assert.match(appSrc, /if \(type\.includes\("mp4"\)\) return "my-sign\.mp4";/);
 });

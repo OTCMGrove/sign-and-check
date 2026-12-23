@@ -70,7 +70,7 @@
         </div>
         <div class="orientation-switch" role="radiogroup" aria-labelledby="orientation-title">
           <button type="button" class="orientation-option" role="radio" id="orient-side" data-orientation="side-by-side" aria-checked="true" tabindex="0">
-            <span class="orient-main">Side-by-Side</span><span class="orient-sub">Follow Along</span>
+            <span class="orient-main">Mirrored</span><span class="orient-sub">Follow Along</span>
           </button>
           <button type="button" class="orientation-option" role="radio" id="orient-face" data-orientation="face-to-face" aria-checked="false" tabindex="-1">
             <span class="orient-main">Face-to-Face</span><span class="orient-sub">Real Conversation</span>
@@ -82,7 +82,7 @@
       <div id="stage" class="stage">
         <!-- Reference avatar -->
         <figure class="pane pane-avatar" id="avatar-pane">
-          <figcaption class="pane-label"><span id="avatar-pane-title">Signer</span> <span id="signer-orient-badge" class="orient-badge">Side-by-Side &middot; Mirrored</span></figcaption>
+          <figcaption class="pane-label"><span id="avatar-pane-title">Signer</span></figcaption>
           <div class="pane-media">
             <video id="avatar-video" class="mirrored" playsinline muted loop preload="metadata" aria-label="Signer showing how to sign the word or phrase"></video>
             <div id="avatar-loading" class="pane-overlay" hidden><span class="spinner" aria-hidden="true"></span><span id="avatar-loading-text">Getting the sign ready&hellip;</span></div>
@@ -94,7 +94,7 @@
 
         <!-- Learner camera -->
         <figure class="pane pane-camera" id="camera-pane">
-          <figcaption class="pane-label">You <span id="you-orient-badge" class="orient-badge orient-badge-you">Mirrored</span></figcaption>
+          <figcaption class="pane-label">You</figcaption>
           <div class="pane-media">
             <video id="camera-preview" autoplay playsinline muted aria-label="Your live camera, mirrored like a mirror"></video>
             <video id="recorded-preview" class="mirrored" playsinline muted controls hidden aria-label="Your recording"></video>
@@ -104,7 +104,8 @@
               <p class="privacy-note">Video only &mdash; sound is never recorded.</p>
             </div>
             <div id="countdown-overlay" class="countdown-overlay" hidden aria-live="assertive"></div>
-            <div id="rec-badge" class="rec-badge" hidden><span class="rec-dot" aria-hidden="true"></span> Recording <strong id="rec-timer">0.0s</strong></div>
+            <div id="rec-badge" class="rec-badge" hidden><span class="rec-dot" aria-hidden="true"></span> <strong id="rec-timer">REC &middot; 8.0s left</strong></div>
+            <div id="rec-progress" class="rec-progress" hidden aria-hidden="true"><div id="rec-progress-fill" class="rec-progress-fill"></div></div>
           </div>
           <div id="camera-caption" class="caption" hidden>You</div>
         </figure>
@@ -120,7 +121,7 @@
           <button type="button" id="btn-stop" class="btn btn-danger btn-lg" hidden>&#9632; Stop &amp; Check</button>
           <button type="button" id="btn-sample" class="btn btn-secondary">Try Sample Clip (no camera needed)</button>
         </div>
-        <p class="help-text record-help">When you press <strong>Record</strong>, the signer starts again so you can sign along together.</p>
+        <p id="record-help" class="help-text record-help"><strong>3-2-1 countdown, then up to 8 seconds to sign. Tap Stop when done.</strong></p>
         <p id="sample-credit" class="credit" hidden>Sample clip: &ldquo;ASL BOOK&rdquo; by Richard Goodrow (<a href="https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).</p>
       </div>
 

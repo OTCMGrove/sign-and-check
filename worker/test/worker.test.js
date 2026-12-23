@@ -433,3 +433,26 @@ test("POST /api/generate passes the selected avatar through and rejects unknown 
   assert.equal((await bad.json()).error.code, "invalid_avatar");
   assert.equal(calls.filter((c) => c.url.endsWith("/sign/generations")).length, 1, "invalid avatar must not reach Sign-Speak");
 });
+
+test("v3: default upload cap is 10 MB (10485760) and clip cap stays 15 s", async () => {
+  const { getConfig } = await import("../src/config.js");
+  const { readFileSync } = await import("node:fs");
+  const cfg = getConfig({});
+  assert.equal(cfg.maxUploadBytes, 10485760);
+  assert.equal(cfg.maxClipSeconds, 15);
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  assert.match(toml, /MAX_UPLOAD_BYTES = "10485760"/);
+  assert.match(toml, /MAX_CLIP_SECONDS = "15"/);
+
+  const { fetchImpl } = mockSignSpeakFetch();
+  const worker = createWorkerHandler({ fetchImpl, sleepImpl: async () => {}, quotaStore: createQuotaStore() });
+  const defaults = { ...baseEnv() };
+  delete defaults.MAX_UPLOAD_BYTES;
+  const ok = makeTranslateRequest({ bytes: new Uint8Array(6 * 1024 * 1024) });
+  const resOk = await worker.fetch(ok, defaults);
+  assert.notEqual(resOk.status, 413, "6 MB clip (was over old 5 MB cap) is accepted");
+  const big = makeTranslateRequest({ bytes: new Uint8Array(10485760 + 1) });
+  const resBig = await worker.fetch(big, defaults);
+  assert.equal(resBig.status, 413);
+  assert.match((await resBig.json()).error.message, /10 MB/);
+});
