@@ -229,15 +229,21 @@ test("speed options are 0.25x, 0.35x, 0.5x, 0.75x, 1x and 0.5x is the default", 
   assert.match(appSrc, /"loadedmetadata", "loadeddata", "canplay", "play", "playing", "seeked", "ratechange"/);
 });
 
-test("Mirror view toggle exists on the stage controls, defaults On, and flips only the signer display", () => {
-  assert.match(htmlSrc, /<button type="button" id="btn-mirror"[^>]*aria-pressed="true"[^>]*>Mirror view: On<\/button>/);
+test("Orientation switcher replaces the Mirror toggle, defaults to Side-by-Side, and mirrors the signer with the selfie camera", () => {
+  assert.doesNotMatch(htmlSrc, /id="btn-mirror"|Mirror view:/);
+  assert.match(htmlSrc, /role="radiogroup" aria-labelledby="orientation-title"/);
+  assert.match(htmlSrc, /id="orient-side" data-orientation="side-by-side" aria-checked="true"/);
+  assert.match(htmlSrc, /id="orient-face" data-orientation="face-to-face" aria-checked="false"/);
+  assert.match(htmlSrc, /<span class="orient-main">Side-by-Side<\/span><span class="orient-sub">Follow Along<\/span>/);
+  assert.match(htmlSrc, /<span class="orient-main">Face-to-Face<\/span><span class="orient-sub">Real Conversation<\/span>/);
   assert.match(htmlSrc, /<video id="avatar-video" class="mirrored"/);
   assert.match(htmlSrc, /<video id="replay-avatar-video" class="mirrored"/);
-  assert.match(appSrc, /let mirrorSigner = true;/);
-  assert.match(appSrc, /el\.avatarVideo\.classList\.toggle\("mirrored", mirrorSigner\)/);
   assert.match(cssSrc, /video\.mirrored \{ transform: scaleX\(-1\); \}/);
   assert.match(cssSrc, /#camera-preview \{ transform: scaleX\(-1\); \}/);
   assert.match(htmlSrc, /<video id="recorded-preview" class="mirrored"/);
+  // switcher sits right above the video panes, and Record still comes right after the panes
+  assert.ok(htmlSrc.indexOf('id="orientation-block"') < htmlSrc.indexOf('id="stage"'));
+  assert.ok(htmlSrc.indexOf('id="camera-pane"') < htmlSrc.indexOf('id="btn-record"'));
 });
 
 test("the recording sent to Sign-Speak is the raw, unmirrored camera stream (no canvas flip)", () => {
@@ -266,4 +272,133 @@ test("mobile/DOM order: video panes, then Record bar, then speed/mirror controls
   assert.equal((htmlSrc.match(/class="signer-row"/g) || []).length, 1);
   // Phone layout keeps signer above camera and sizes panes so both + Record fit on one screen
   assert.match(cssSrc, /#step-2 \.stage \.pane-media \{ aspect-ratio: auto; height: min\(27svh, 225px\); \}/);
+});
+
+/* ---------------- GB-49 v2: orientation, grading, mastery ---------------- */
+import { orientationDisplay, normalizeOrientation, DEFAULT_ORIENTATION } from "../frontend/src/orientation.js";
+import { gradeAttempt, gradeBand, HONEST_LINE } from "../frontend/src/grading.js";
+import * as storage from "../frontend/src/storage.js";
+
+test("orientation: default is Side-by-Side and signer + selfie + playback are all mirrored together", () => {
+  assert.equal(DEFAULT_ORIENTATION, "side-by-side");
+  assert.equal(normalizeOrientation("bogus"), "side-by-side");
+  assert.equal(normalizeOrientation(undefined), "side-by-side");
+  const d = orientationDisplay("side-by-side");
+  assert.equal(d.signerMirrored, true);
+  assert.equal(d.replaySignerMirrored, true);
+  assert.equal(d.cameraMirrored, true);
+  assert.equal(d.recordedPreviewMirrored, true);
+  assert.equal(d.replayYouMirrored, true);
+  // synced: signer and learner view always agree in Side-by-Side
+  assert.equal(d.signerMirrored, d.cameraMirrored);
+  assert.equal(d.signerBadge, "Side-by-Side · Mirrored");
+  assert.match(d.help, /standing beside a teacher in a mirror/);
+});
+
+test("orientation: Face-to-Face shows the signer unmirrored and keeps the selfie view mirrored", () => {
+  const d = orientationDisplay("face-to-face");
+  assert.equal(d.signerMirrored, false);
+  assert.equal(d.replaySignerMirrored, false);
+  assert.equal(d.cameraMirrored, true);
+  assert.equal(d.recordedPreviewMirrored, true);
+  assert.equal(d.replayYouMirrored, true);
+  assert.equal(d.signerBadge, "Face-to-Face · Unmirrored");
+  assert.match(d.help, /facing you in real life/);
+  // sample clip is another signer, so it follows the signer's orientation
+  assert.equal(orientationDisplay("face-to-face", { sample: true }).replayYouMirrored, false);
+  assert.equal(orientationDisplay("side-by-side", { sample: true }).replayYouMirrored, true);
+});
+
+test("orientation never changes the upload: raw unmirrored stream goes to Sign-Speak in both modes", () => {
+  for (const m of ["side-by-side", "face-to-face"]) assert.equal(orientationDisplay(m).uploadMirrored, false);
+  assert.match(appSrc, /mediaRecorder = new MediaRecorder\(mediaStream,/);
+  assert.match(appSrc, /recordedBlob = new Blob\(recordedChunks,/);
+  assert.match(appSrc, /blob: recordedBlob,/);
+  assert.doesNotMatch(appSrc, /canvas|drawImage|captureStream/i);
+  // app wires every displayed video through the single orientationDisplay decision (no fighting toggles)
+  assert.match(appSrc, /const d = orientationDisplay\(orientation, \{ sample: replayYouIsSample \}\)/);
+  assert.match(appSrc, /el\.avatarVideo\.classList\.toggle\("mirrored", d\.signerMirrored\)/);
+  assert.match(appSrc, /el\.replayAvatarVideo\.classList\.toggle\("mirrored", d\.replaySignerMirrored\)/);
+  assert.doesNotMatch(appSrc, /mirrorSigner/);
+});
+
+test("grading: exact match and synonym/accepted variant are Passed (90-100)", () => {
+  const exact = gradeAttempt({ target: "Book", recognizedText: "book!", confidence: 0.95 });
+  assert.equal(exact.score, 100);
+  assert.equal(exact.band, "passed");
+  assert.equal(exact.badge, "Passed — Nailed it!");
+  const syn = gradeAttempt({ target: "Hello, nice to meet you.", acceptedVariants: ["Hi, nice to meet you"], recognizedText: "Hi nice to meet you", confidence: 0.9 });
+  assert.equal(syn.band, "passed");
+  assert.ok(syn.score >= 90);
+  const { phrase } = findPhrase(SAMPLE_CLIP_FIXTURE.deckId, SAMPLE_CLIP_FIXTURE.phraseId);
+  const sample = gradeAttempt({ target: phrase.target, acceptedVariants: phrase.acceptedVariants, recognizedText: SAMPLE_CLIP_FIXTURE.realSignSpeakResult.text, confidence: SAMPLE_CLIP_FIXTURE.realSignSpeakResult.confidence });
+  assert.equal(sample.band, "passed");
+  assert.equal(HONEST_LINE, "Graded by Sign-Speak's ASL recognition AI — measures whether an ASL recognizer understood your sign (not finger-by-finger scoring).");
+  assert.equal(exact.honest, HONEST_LINE);
+});
+
+test("grading: partial overlap is Almost (50-89) with matched/missed/extra word marks", () => {
+  const g = gradeAttempt({ target: "Where is the bathroom?", recognizedText: "Where bathroom friend", confidence: 0.9 });
+  assert.equal(g.band, "almost", "score " + g.score);
+  assert.ok(g.score >= 50 && g.score <= 89);
+  assert.equal(g.badge, "Almost there");
+  assert.equal(g.targetWords.find((t) => t.word === "bathroom").status, "matched");
+  assert.equal(g.targetWords.find((t) => t.word === "is").status, "missed");
+  const extra = gradeAttempt({ target: "Where is the bathroom?", recognizedText: "Where bathroom friend", confidence: 0.9 });
+  assert.ok(extra.recognizedWords.some((w) => w.word === "friend" && w.status === "extra"));
+  assert.ok(extra.score < 90, "partial never shows as a pass");
+});
+
+test("grading: complete miss and empty/unclear recognition are Try again (0-49) with tips", () => {
+  const miss = gradeAttempt({ target: "Where is the bathroom?", recognizedText: "Good morning my friend", confidence: 0.92 });
+  assert.equal(miss.band, "try-again");
+  assert.ok(miss.score < 50);
+  assert.equal(miss.badge, "Try again");
+  assert.equal(miss.tips.length, 2);
+  assert.match(miss.tips.join(" "), /waist to the top of your head/);
+  assert.match(miss.tips.join(" "), /0\.35x/);
+  const empty = gradeAttempt({ target: "Book", recognizedText: "   ", confidence: 0.9 });
+  assert.equal(empty.score, 0);
+  assert.equal(empty.band, "try-again");
+  assert.equal(empty.message, "No sign recognized clearly.");
+  const low = gradeAttempt({ target: "Book", recognizedText: "book", confidence: 0.3 });
+  assert.equal(low.band, "try-again");
+  assert.equal(gradeBand(90), "passed");
+  assert.equal(gradeBand(89), "almost");
+  assert.equal(gradeBand(50), "almost");
+  assert.equal(gradeBand(49), "try-again");
+});
+
+test("mastery: best grade per sign persists in localStorage, never decreases, reset clears it", () => {
+  const mem = new Map();
+  globalThis.window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) } };
+  let s = storage.loadState();
+  assert.deepEqual(s.bestGrades, {});
+  assert.equal(storage.getStoredOrientation(s), "side-by-side");
+  let r = storage.recordGrade(s, "family-book", 64);
+  assert.equal(r.best, 64);
+  assert.equal(r.mastered, false);
+  r = storage.recordGrade(r.state, "family-book", 40);
+  assert.equal(r.best, 64, "best grade never goes down");
+  r = storage.recordGrade(r.state, "family-book", 100);
+  assert.equal(r.mastered, true);
+  assert.ok(r.state.masteredIds.includes("family-book"));
+  s = storage.setPreferredOrientation(r.state, "face-to-face");
+  const reloaded = storage.loadState();
+  assert.equal(storage.getBestGrade(reloaded, "family-book"), 100);
+  assert.equal(storage.getStoredOrientation(reloaded), "face-to-face");
+  assert.equal(storage.progressKey({ id: "custom-1", target: "Good Night!", custom: true }), "custom:good night");
+  const cleared = storage.resetProgress(reloaded);
+  assert.deepEqual(cleared.bestGrades, {});
+  assert.deepEqual(storage.loadState().masteredIds, []);
+  assert.equal(storage.getStoredOrientation(storage.loadState()), "face-to-face", "reset keeps settings");
+  delete globalThis.window;
+});
+
+test("grade card and mastery UI exist in the page", () => {
+  for (const id of ["grade-card", "grade-score", "grade-badge", "grade-target-words", "grade-recognized-words", "grade-tips", "grade-honest", "mastery-summary-text", "btn-reset-progress", "signer-orient-badge"]) {
+    assert.ok(htmlSrc.includes('id="' + id + '"'), id);
+  }
+  assert.ok(htmlSrc.includes("not finger-by-finger scoring"));
+  assert.match(appSrc, /renderGradeCard\(grade, bestInfo\)/);
 });

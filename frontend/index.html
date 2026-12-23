@@ -35,6 +35,11 @@
       </div>
 
       <div id="topic-pills" class="topic-pills" role="group" aria-label="Topics"></div>
+      <div class="mastery-summary" id="mastery-summary">
+        <span id="mastery-summary-text" class="mastery-summary-text">0 / 16 signs mastered</span>
+        <span class="mastery-bar" aria-hidden="true"><span id="mastery-bar-fill" class="mastery-bar-fill"></span></span>
+        <button type="button" id="btn-reset-progress" class="btn-link" hidden>Reset progress</button>
+      </div>
       <div id="phrase-cards" class="phrase-cards" role="group" aria-label="Words and phrases"></div>
 
       <form id="custom-form" class="custom-form" novalidate>
@@ -59,10 +64,25 @@
         <strong id="active-phrase" class="active-phrase"></strong>
       </div>
 
+      <div class="orientation-block" id="orientation-block">
+        <div class="orientation-head">
+          <span class="orientation-title" id="orientation-title">How do you want to see the signer?</span>
+        </div>
+        <div class="orientation-switch" role="radiogroup" aria-labelledby="orientation-title">
+          <button type="button" class="orientation-option" role="radio" id="orient-side" data-orientation="side-by-side" aria-checked="true" tabindex="0">
+            <span class="orient-main">Side-by-Side</span><span class="orient-sub">Follow Along</span>
+          </button>
+          <button type="button" class="orientation-option" role="radio" id="orient-face" data-orientation="face-to-face" aria-checked="false" tabindex="-1">
+            <span class="orient-main">Face-to-Face</span><span class="orient-sub">Real Conversation</span>
+          </button>
+        </div>
+        <p id="orientation-help" class="orientation-help">Like standing beside a teacher in a mirror &mdash; match their hands on the same side of the screen.</p>
+      </div>
+
       <div id="stage" class="stage">
         <!-- Reference avatar -->
         <figure class="pane pane-avatar" id="avatar-pane">
-          <figcaption class="pane-label"><span id="avatar-pane-title">Signer</span></figcaption>
+          <figcaption class="pane-label"><span id="avatar-pane-title">Signer</span> <span id="signer-orient-badge" class="orient-badge">Side-by-Side &middot; Mirrored</span></figcaption>
           <div class="pane-media">
             <video id="avatar-video" class="mirrored" playsinline muted loop preload="metadata" aria-label="Signer showing how to sign the word or phrase"></video>
             <div id="avatar-loading" class="pane-overlay" hidden><span class="spinner" aria-hidden="true"></span><span id="avatar-loading-text">Getting the sign ready&hellip;</span></div>
@@ -74,7 +94,7 @@
 
         <!-- Learner camera -->
         <figure class="pane pane-camera" id="camera-pane">
-          <figcaption class="pane-label">You</figcaption>
+          <figcaption class="pane-label">You <span id="you-orient-badge" class="orient-badge orient-badge-you">Mirrored</span></figcaption>
           <div class="pane-media">
             <video id="camera-preview" autoplay playsinline muted aria-label="Your live camera, mirrored like a mirror"></video>
             <video id="recorded-preview" class="mirrored" playsinline muted controls hidden aria-label="Your recording"></video>
@@ -107,7 +127,6 @@
       <div class="avatar-controls" role="group" aria-label="Signer video controls">
         <button type="button" id="btn-replay-avatar" class="btn btn-secondary btn-sm">&#8635; Watch Again</button>
         <button type="button" id="btn-loop" class="btn btn-toggle btn-sm" aria-pressed="true">Loop: On</button>
-        <button type="button" id="btn-mirror" class="btn btn-toggle btn-sm" aria-pressed="true" title="Mirror view flips the signer left-to-right so it matches your mirrored camera, like copying in a mirror.">Mirror view: On</button>
         <div class="speed-group" role="group" aria-label="Speed">
           <span class="speed-label">Speed:</span>
           <button type="button" class="btn btn-toggle btn-sm speed-btn" data-speed="0.25" aria-pressed="false">0.25x</button>
@@ -131,6 +150,36 @@
       <section id="results" class="results" aria-labelledby="results-heading" aria-live="polite" hidden>
         <h3 id="results-heading" class="results-heading"></h3>
         <p id="results-message" class="results-message"></p>
+
+        <div id="grade-card" class="grade-card" data-band="passed" hidden>
+          <div class="grade-top">
+            <div class="grade-score-wrap" aria-hidden="true">
+              <span id="grade-score" class="grade-score">0%</span>
+              <span class="grade-score-label">Grade</span>
+            </div>
+            <div class="grade-head-text">
+              <span id="grade-badge" class="grade-badge">Passed &mdash; Nailed it!</span>
+              <p id="grade-message" class="grade-message"></p>
+              <p id="grade-best" class="grade-best" hidden></p>
+            </div>
+          </div>
+          <div id="grade-compare" class="grade-compare">
+            <div class="grade-col">
+              <span class="grade-col-title">Target</span>
+              <div id="grade-target-words" class="word-chips"></div>
+            </div>
+            <div class="grade-col">
+              <span class="grade-col-title">What Sign-Speak saw</span>
+              <div id="grade-recognized-words" class="word-chips"></div>
+            </div>
+          </div>
+          <p class="grade-legend" id="grade-legend"><span class="legend-dot matched"></span> matched <span class="legend-dot missed"></span> missed <span class="legend-dot extra"></span> extra word</p>
+          <div id="grade-tips" class="grade-tips" hidden>
+            <strong>Tips for your next try:</strong>
+            <ul id="grade-tips-list"></ul>
+          </div>
+          <p class="grade-honest" id="grade-honest">Graded by Sign-Speak&rsquo;s ASL recognition AI &mdash; measures whether an ASL recognizer understood your sign (not finger-by-finger scoring).</p>
+        </div>
 
         <div class="replay-compare" id="replay-compare">
           <figure class="pane" id="replay-avatar-pane">
@@ -161,7 +210,7 @@
           <button type="button" id="btn-next" class="btn btn-secondary">Next Word &rarr;</button>
         </div>
         <p class="progress-line" id="progress-line"></p>
-        <p class="honest-note">This check looks at the meaning of your sign. It is a friendly practice helper, not a grade. Keep practicing &mdash; every try helps!</p>
+        <p class="honest-note">Your grade and progress are saved only on this device. Keep practicing &mdash; every try helps!</p>
       </section>
     </section>
   </main>
