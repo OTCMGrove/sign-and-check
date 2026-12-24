@@ -54,7 +54,7 @@ export async function translateClipViaProxy({ baseUrl, blob, filename, durationS
   return payload;
 }
 
-export async function generateReferenceSignViaProxy({ baseUrl, text, avatar = "default-female", judgeCode }) {
+export async function generateReferenceSignViaProxy({ baseUrl, text, avatar = "v2-subject-2", judgeCode }) {
   const clean = normalizeBaseUrl(baseUrl);
   if (!clean) {
     throw new Error("No Worker proxy URL is connected.");
@@ -74,4 +74,32 @@ export async function generateReferenceSignViaProxy({ baseUrl, text, avatar = "d
     throw new Error(msg);
   }
   return payload;
+}
+
+/**
+ * Sends a TEXT-ONLY "Report this miss" to the Worker (POST /api/report).
+ * The payload is already restricted to the allowlisted text fields by buildMissReport().
+ */
+export async function sendMissReportViaProxy({ baseUrl, report }) {
+  const clean = normalizeBaseUrl(baseUrl);
+  if (!clean) throw new Error("No Worker proxy URL is connected.");
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  try {
+    const res = await fetch(clean + "/api/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(report),
+      signal: controller ? controller.signal : undefined,
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload || payload.ok !== true) {
+      const err = new Error(payload?.error?.message || ("Report returned HTTP " + res.status));
+      err.status = res.status;
+      throw err;
+    }
+    return payload;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

@@ -8,15 +8,26 @@
  * that fails to generate during the current visit.
  */
 
-export const DEFAULT_AVATAR_ID = "default-female";
+export const DEFAULT_AVATAR_ID = "v2-subject-2";
 
+/**
+ * v8 final polish (locked Dec 23): exactly 3 unique signers, all upgraded v2 avatars
+ * shown with their native "original" closer zoom and soft gray backdrop.
+ *   Signer A = v2-subject-2 (default, formerly Signer D)
+ *   Signer B = v2-subject-1 (formerly Signer C)
+ *   Signer C = v2-subject-3 (formerly Signer E)
+ */
 export const SIGNER_AVATARS = [
-  { id: "default-female", label: "Signer A", shortLabel: "Signer A", upstreamName: "Default female signer" },
-  { id: "default-male", label: "Signer B", shortLabel: "Signer B", upstreamName: "Default male signer" },
-  { id: "v2-subject-1", label: "Signer C", shortLabel: "Signer C", upstreamName: "Subject 1 (v2, replaceable background)" },
-  { id: "v2-subject-2", label: "Signer D", shortLabel: "Signer D", upstreamName: "Subject 2 (v2, replaceable background)" },
-  { id: "v2-subject-3", label: "Signer E", shortLabel: "Signer E", upstreamName: "Subject 3 (v2, replaceable background)" },
+  { id: "v2-subject-2", label: "Signer A", shortLabel: "Signer A", upstreamName: "Subject 2 (v2, replaceable background)" },
+  { id: "v2-subject-1", label: "Signer B", shortLabel: "Signer B", upstreamName: "Subject 1 (v2, replaceable background)" },
+  { id: "v2-subject-3", label: "Signer C", shortLabel: "Signer C", upstreamName: "Subject 3 (v2, replaceable background)" },
 ];
+
+/** Older saved choices from the 5-signer versions map onto the closest kept signer. */
+export const LEGACY_AVATAR_MAP = Object.freeze({
+  "default-female": "v2-subject-2",
+  "default-male": "v2-subject-1",
+});
 
 export const VERIFIED_AVATAR_IDS = SIGNER_AVATARS.map((a) => a.id);
 
@@ -34,7 +45,9 @@ export function isValidAvatarId(id) {
 
 /** Returns a valid avatar ID, falling back to the default. */
 export function normalizeAvatarId(id) {
-  return isValidAvatarId(id) ? id : DEFAULT_AVATAR_ID;
+  if (isValidAvatarId(id)) return id;
+  if (typeof id === "string" && Object.prototype.hasOwnProperty.call(LEGACY_AVATAR_MAP, id)) return LEGACY_AVATAR_MAP[id];
+  return DEFAULT_AVATAR_ID;
 }
 
 export function avatarLabel(id) {

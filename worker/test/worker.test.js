@@ -456,3 +456,97 @@ test("v3: default upload cap is 10 MB (10485760) and clip cap stays 15 s", async
   assert.equal(resBig.status, 413);
   assert.match((await resBig.json()).error.message, /10 MB/);
 });
+
+// ---------------- v8: POST /api/report (text-only miss reports) ----------------
+
+function makeReportRequest(body, { origin = ALLOWED_ORIGIN, ip = "203.0.113.77", contentType = "application/json", raw } = {}) {
+  const headers = new Headers();
+  if (origin) headers.set("Origin", origin);
+  if (ip) headers.set("CF-Connecting-IP", ip);
+  if (contentType) headers.set("Content-Type", contentType);
+  return new Request("https://proxy.example.workers.dev/api/report", {
+    method: "POST",
+    headers,
+    body: raw !== undefined ? raw : JSON.stringify(body),
+  });
+}
+
+function fakeKV() {
+  const data = new Map();
+  const puts = [];
+  return {
+    data,
+    puts,
+    async put(k, v, opts) { data.set(k, v); puts.push({ k, opts }); },
+    async get(k) { return data.get(k) ?? null; },
+  };
+}
+
+test("v8 POST /api/report stores a text-only report in KV with 90-day TTL and returns { ok, id }", async () => {
+  const kv = fakeKV();
+  const handler = createWorkerHandler({ fetchImpl: async () => { throw new Error("upstream must not be called"); } });
+  const res = await handler.fetch(
+    makeReportRequest({ target: "Where is the bathroom?", heard: "Where is the bedroom", confidence: 0.42, note: "Signed twice", appVersion: "v8" }),
+    baseEnv({ MISS_REPORTS: kv }),
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Access-Control-Allow-Origin"), ALLOWED_ORIGIN);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.match(body.id, /^miss:\d{4}-\d{2}-\d{2}T[0-9:.]+Z:[0-9a-f]{8}$/);
+  assert.equal(kv.data.size, 1);
+  const stored = JSON.parse(kv.data.get(body.id));
+  assert.equal(stored.target, "Where is the bathroom?");
+  assert.equal(stored.heard, "Where is the bedroom");
+  assert.equal(stored.confidence, 0.42);
+  assert.equal(kv.puts[0].opts.expirationTtl, 90 * 24 * 60 * 60);
+  assert.ok(!JSON.stringify(stored).includes("203.0.113.77"), "no IP stored");
+});
+
+test("v8 POST /api/report rejects unexpected fields, media, oversize bodies, bad confidence, missing target, and bad origins", async () => {
+  const kv = fakeKV();
+  const handler = createWorkerHandler({});
+  const env = baseEnv({ MISS_REPORTS: kv });
+  let res = await handler.fetch(makeReportRequest({ target: "Book", video: "data:video/mp4;base64,AAAA" }), env);
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error.code, "unexpected_field");
+  res = await handler.fetch(makeReportRequest({ target: "Book", heard: "x".repeat(301) }), env);
+  assert.equal(res.status, 400);
+  res = await handler.fetch(makeReportRequest({ target: "Book", confidence: 1.5 }), env);
+  assert.equal(res.status, 400);
+  res = await handler.fetch(makeReportRequest({ target: "Book", heard: { blob: 1 } }), env);
+  assert.equal(res.status, 400);
+  res = await handler.fetch(makeReportRequest({ heard: "Book" }), env);
+  assert.equal((await res.json()).error.code, "missing_target");
+  res = await handler.fetch(makeReportRequest(null, { raw: "{not json" }), env);
+  assert.equal(res.status, 400);
+  res = await handler.fetch(makeReportRequest(null, { raw: JSON.stringify({ target: "Book", note: "n".repeat(3000) }) }), env);
+  assert.equal(res.status, 413);
+  res = await handler.fetch(makeReportRequest({ target: "Book" }, { contentType: "multipart/form-data" }), env);
+  assert.equal(res.status, 415);
+  res = await handler.fetch(makeReportRequest({ target: "Book" }, { origin: "https://evil.example" }), env);
+  assert.equal(res.status, 403);
+  assert.equal(kv.data.size, 0);
+});
+
+test("v8 POST /api/report works without a Sign-Speak key and rate-limits a single visitor", async () => {
+  const kv = fakeKV();
+  const handler = createWorkerHandler({});
+  const env = baseEnv({ MISS_REPORTS: kv, SIGNSPEAK_API_KEY: "" });
+  for (let i = 0; i < 10; i++) {
+    const res = await handler.fetch(makeReportRequest({ target: "Hello", confidence: null }, { ip: "198.51.100.9" }), env);
+    assert.equal(res.status, 200, "report " + i);
+  }
+  const limited = await handler.fetch(makeReportRequest({ target: "Hello" }, { ip: "198.51.100.9" }), env);
+  assert.equal(limited.status, 429);
+  const other = await handler.fetch(makeReportRequest({ target: "Hello" }, { ip: "198.51.100.10" }), env);
+  assert.equal(other.status, 200);
+});
+
+test("v8 existing routes are unchanged: health still 200 and unknown routes still 404", async () => {
+  const handler = createWorkerHandler({});
+  const res = await handler.fetch(new Request("https://proxy.example.workers.dev/api/health"), baseEnv());
+  assert.equal(res.status, 200);
+  const nf = await handler.fetch(new Request("https://proxy.example.workers.dev/api/report", { method: "GET", headers: { Origin: ALLOWED_ORIGIN } }), baseEnv());
+  assert.equal(nf.status, 404);
+});

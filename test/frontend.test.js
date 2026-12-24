@@ -90,52 +90,96 @@ test("CACHED_AVATAR_REFS references valid deck phrase and local verified MP4", (
   assert.equal(phrase.target, ref.text);
 });
 
-import { SIGNER_AVATARS, normalizeAvatarId, avatarLabel, resolveReferenceAction, getPreferredAvatar, visibleAvatars, validateGeneration, resolveReferenceSource, cacheKey, VERIFIED_AVATAR_IDS, DEMO_HELLO_CLIPS, avatarThumb } from "../frontend/src/avatars.js";
-import { setPreferredAvatar, getStoredAvatar } from "../frontend/src/storage.js";
+import { DEFAULT_AVATAR_ID, SIGNER_AVATARS, normalizeAvatarId, avatarLabel, resolveReferenceAction, getPreferredAvatar, visibleAvatars, validateGeneration, resolveReferenceSource, cacheKey, VERIFIED_AVATAR_IDS, DEMO_HELLO_CLIPS, avatarThumb } from "../frontend/src/avatars.js";
+import { setPreferredAvatar, getStoredAvatar, migrateAvatarId, loadState } from "../frontend/src/storage.js";
 
-test("SIGNER_AVATARS lists all 5 built-in Sign-Speak avatars with friendly labels", () => {
-  assert.deepEqual(SIGNER_AVATARS.map((x) => x.id), ["default-female", "default-male", "v2-subject-1", "v2-subject-2", "v2-subject-3"]);
+test("SIGNER_AVATARS lists exactly the 3 kept v2 signers with Signer A/B/C labels (v8)", () => {
+  assert.equal(SIGNER_AVATARS.length, 3);
+  assert.deepEqual(SIGNER_AVATARS.map((x) => x.id), ["v2-subject-2", "v2-subject-1", "v2-subject-3"]);
+  assert.deepEqual(SIGNER_AVATARS.map((x) => x.label), ["Signer A", "Signer B", "Signer C"]);
+  assert.equal(DEFAULT_AVATAR_ID, "v2-subject-2");
   for (const x of SIGNER_AVATARS) assert.ok(x.label.length > 3);
-  assert.equal(normalizeAvatarId("bogus"), "default-female");
+  assert.equal(normalizeAvatarId("bogus"), "v2-subject-2");
   assert.equal(normalizeAvatarId("v2-subject-3"), "v2-subject-3");
+  assert.equal(normalizeAvatarId("default-female"), "v2-subject-2");
+  assert.equal(normalizeAvatarId("default-male"), "v2-subject-1");
+  assert.equal(avatarLabel("v2-subject-1"), "Signer B");
   assert.equal(avatarLabel("default-male"), "Signer B");
 });
 
-test("every signer uses a consistent Signer A-E label with no Woman/Man wording", async () => {
+test("every signer uses a consistent Signer A-C label with no Woman/Man wording", async () => {
   const { avatarShortLabel } = await import("../frontend/src/avatars.js");
   const { readFileSync } = await import("node:fs");
-  assert.deepEqual(SIGNER_AVATARS.map((x) => x.shortLabel), ["Signer A", "Signer B", "Signer C", "Signer D", "Signer E"]);
-  assert.deepEqual(SIGNER_AVATARS.map((x) => avatarShortLabel(x.id)), ["Signer A", "Signer B", "Signer C", "Signer D", "Signer E"]);
+  assert.deepEqual(SIGNER_AVATARS.map((x) => x.shortLabel), ["Signer A", "Signer B", "Signer C"]);
+  assert.deepEqual(SIGNER_AVATARS.map((x) => avatarShortLabel(x.id)), ["Signer A", "Signer B", "Signer C"]);
   for (const x of SIGNER_AVATARS) {
-    assert.match(x.shortLabel, /^Signer [A-E]$/);
+    assert.match(x.shortLabel, /^Signer [A-C]$/);
     assert.ok(x.label.startsWith(x.shortLabel));
     assert.doesNotMatch(x.label + " " + x.shortLabel, /\b(wo)?man\b|female|male/i);
   }
   const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /\bWoman\b|\bMan\b/);
+  assert.doesNotMatch(html, /Signer [DE]\b/);
 });
 
-test("avatar preference is stored locally and invalid values fall back to default-female", () => {
+test("avatar preference is stored locally, legacy values migrate, invalid values fall back to v2-subject-2", () => {
   const mem = new Map();
   globalThis.window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) } };
-  let s = { preferences: { highContrast: false, largeText: false, avatar: "default-female" } };
-  assert.equal(getStoredAvatar(s), "default-female");
+  let s = { preferences: { highContrast: false, largeText: false, avatar: "v2-subject-2" } };
+  assert.equal(getStoredAvatar(s), "v2-subject-2");
+  assert.equal(getStoredAvatar({ preferences: { avatar: "default-female" } }), "v2-subject-2");
+  assert.equal(getStoredAvatar({ preferences: { avatar: "default-male" } }), "v2-subject-1");
+  assert.equal(getStoredAvatar({ preferences: { avatar: "v2-subject-3" } }), "v2-subject-3");
+  assert.equal(migrateAvatarId("default-female"), "v2-subject-2");
+  assert.equal(migrateAvatarId("default-male"), "v2-subject-1");
+  assert.equal(migrateAvatarId(undefined), "v2-subject-2");
   s = setPreferredAvatar(s, "v2-subject-2");
   assert.equal(getStoredAvatar(s), "v2-subject-2");
   assert.equal(getPreferredAvatar(s), "v2-subject-2");
   assert.equal(JSON.parse([...mem.values()][0]).preferences.avatar, "v2-subject-2");
   s = setPreferredAvatar(s, "<script>");
-  assert.equal(getStoredAvatar(s), "default-female");
-  assert.equal(getStoredAvatar({ preferences: {} }), "default-female");
+  assert.equal(getStoredAvatar(s), "v2-subject-2");
+  assert.equal(getStoredAvatar({ preferences: {} }), "v2-subject-2");
+  // loadState migrates a saved 5-signer choice from an older visit.
+  for (const [saved, expected] of [["default-female", "v2-subject-2"], ["default-male", "v2-subject-1"], ["retired-x", "v2-subject-2"], ["v2-subject-3", "v2-subject-3"]]) {
+    mem.set("iris5_sign_and_check_v1", JSON.stringify({ preferences: { avatar: saved } }));
+    assert.equal(loadState().preferences.avatar, expected, saved);
+  }
   delete globalThis.window;
 });
 
-test("resolveReferenceAction: cached clip only for default-female, demo note otherwise, generate when proxy connected", () => {
-  const refs = { "greet-hello-meet": { avatar: "default-female" } };
+test("removed default-female / default-male demo assets are no longer referenced anywhere in frontend/ or test/", async () => {
+  const { readFileSync, existsSync, readdirSync, statSync } = await import("node:fs");
+  const root = new URL("../", import.meta.url);
+  const files = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const u = new URL(name + (statSync(new URL(name, dir)).isDirectory() ? "/" : ""), dir);
+      if (statSync(u).isDirectory()) walk(u);
+      else files.push(u);
+    }
+  };
+  walk(new URL("frontend/", root));
+  walk(new URL("test/", root));
+  for (const f of files) {
+    assert.doesNotMatch(f.pathname, /default-(female|male)/, f.pathname);
+    if (/\.(js|html|css|json|svg)$/.test(f.pathname)) {
+      // Legacy IDs may only appear in the migration maps; no file paths to the removed assets may remain.
+      assert.doesNotMatch(readFileSync(f, "utf8"), /(hello|thumb)_default-(female|male)/, f.pathname);
+    }
+  }
+  for (const av of ["v2-subject-2", "v2-subject-1", "v2-subject-3"]) {
+    assert.ok(existsSync(new URL("frontend/assets/avatars/thumb_" + av + ".png", root)), av);
+    assert.ok(existsSync(new URL("frontend/assets/avatars/hello_" + av + ".mp4", root)), av);
+  }
+});
+
+test("resolveReferenceAction: cached clip only for the matching signer, demo note otherwise, generate when proxy connected", () => {
+  const refs = { "greet-hello-meet": { avatar: "v2-subject-2" } };
   const base = { cachedRefs: refs, sessionCache: new Map(), proxyUrl: "" };
-  assert.equal(resolveReferenceAction({ ...base, phraseId: "greet-hello-meet", avatar: "default-female" }), "cached");
-  assert.equal(resolveReferenceAction({ ...base, phraseId: "greet-hello-meet", avatar: "default-male" }), "demo_note");
-  assert.equal(resolveReferenceAction({ ...base, phraseId: "family-book", avatar: "default-female" }), "demo_note");
+  assert.equal(resolveReferenceAction({ ...base, phraseId: "greet-hello-meet", avatar: "v2-subject-2" }), "cached");
+  assert.equal(resolveReferenceAction({ ...base, phraseId: "greet-hello-meet", avatar: "v2-subject-1" }), "demo_note");
+  assert.equal(resolveReferenceAction({ ...base, phraseId: "family-book", avatar: "v2-subject-2" }), "demo_note");
   assert.equal(resolveReferenceAction({ ...base, phraseId: "greet-hello-meet", avatar: "v2-subject-1", proxyUrl: "https://w.example" }), "generate");
   const sess = new Map([["greet-hello-meet:v2-subject-1", { url: "x" }]]);
   assert.equal(resolveReferenceAction({ ...base, sessionCache: sess, phraseId: "greet-hello-meet", avatar: "v2-subject-1", proxyUrl: "https://w.example" }), "session");
@@ -182,11 +226,15 @@ test("index.html offers the custom phrase text box and the 1-2-3 Copy & Sign Alo
 test("visibleAvatars shows only verified avatars, intersects the live list, and drops failed ones", () => {
   assert.deepEqual(visibleAvatars().map((a) => a.id), VERIFIED_AVATAR_IDS);
   assert.deepEqual(
-    visibleAvatars({ upstreamIds: ["default-female", "default-male", "unknown-x"] }).map((a) => a.id),
-    ["default-female", "default-male"],
+    visibleAvatars({ upstreamIds: ["default-female", "default-male", "v2-subject-1", "unknown-x"] }).map((a) => a.id),
+    ["v2-subject-1"],
+  );
+  assert.deepEqual(
+    visibleAvatars({ upstreamIds: ["default-female", "default-male", "v2-subject-1", "v2-subject-2", "v2-subject-3"] }).map((a) => a.id),
+    ["v2-subject-2", "v2-subject-1", "v2-subject-3"],
   );
   assert.ok(!visibleAvatars({ failedIds: ["v2-subject-2"] }).some((a) => a.id === "v2-subject-2"));
-  assert.deepEqual(visibleAvatars({ failedIds: VERIFIED_AVATAR_IDS }).map((a) => a.id), ["default-female"]);
+  assert.deepEqual(visibleAvatars({ failedIds: VERIFIED_AVATAR_IDS }).map((a) => a.id), ["v2-subject-2"]);
 });
 
 test("validateGeneration requires a completed video from the requested avatar", () => {
@@ -851,4 +899,92 @@ test("v7: UI contracts for two-stage Practice -> Test, framing guide, Cancel, Si
   assert.match(htmlSrc, /14-second clip signing &ldquo;Every day, my daughter and I read a book together.&rdquo;/);
   assert.match(appSrc, /mediaRecorder\.start\(\);/);
   assert.doesNotMatch(appSrc, /mediaRecorder\.start\(\s*\d/);
+});
+
+// ---------------- v8 final polish ----------------
+
+test("v8 bathroom synonyms: plurals and washroom/toilet map to bathroom; 'bath' never does", async () => {
+  const { findPhrase } = await import("../frontend/src/decks.js");
+  const { gradeAttempt } = await import("../frontend/src/grading.js");
+  let phrase = null;
+  for (const deck of PRACTICE_DECKS) for (const p of deck.phrases || []) if (p.id === "ess-bathroom") phrase = p;
+  assert.ok(phrase, "ess-bathroom exists");
+  assert.equal(phrase.target, "Where is the bathroom?");
+  const args = { target: phrase.target, acceptedVariants: phrase.acceptedVariants, confidence: 0.9 };
+  for (const heard of [
+    "Where are the bathrooms?",
+    "Where are the restrooms",
+    "Where are the washrooms?",
+    "Where is the washroom",
+    "Where is the toilet",
+    "Where's the toilet?",
+    "Where is the restroom",
+    "Bathroom where",
+  ]) {
+    const e = evaluateAttempt({ ...args, recognizedText: heard });
+    assert.equal(e.outcome, "matched", heard);
+    assert.equal(gradeAttempt({ ...args, recognizedText: heard }).band, "passed", heard);
+  }
+  for (const heard of ["Take a bath", "bath", "I take a bath", "Where is the bath"]) {
+    assert.notEqual(evaluateAttempt({ ...args, recognizedText: heard }).outcome, "matched", heard);
+  }
+  // Custom single-word phrases
+  for (const heard of ["bathrooms", "restrooms", "washroom", "washrooms", "toilet", "toilets", "restroom"]) {
+    assert.equal(evaluateAttempt({ target: "bathroom", recognizedText: heard, confidence: 0.9 }).outcome, "matched", heard);
+  }
+  for (const heard of ["bath", "Take a bath"]) {
+    assert.notEqual(evaluateAttempt({ target: "bathroom", recognizedText: heard, confidence: 0.9 }).outcome, "matched", heard);
+    assert.notEqual(evaluateAttempt({ target: "Bathrooms", recognizedText: heard, confidence: 0.9 }).outcome, "matched", heard);
+  }
+  assert.equal(normalizeText("Bath."), "bath");
+  assert.equal(normalizeText("Bathrooms & toilets"), "bathroom bathroom");
+});
+
+test("v8 report builder keeps only text fields, caps lengths, handles missing confidence, never carries media", async () => {
+  const { buildMissReport, formatMissReportText, formatConfidence, REPORT_LIMITS } = await import("../frontend/src/report.js");
+  const r = buildMissReport({
+    target: "Where is the bathroom?",
+    heard: "Where is the bedroom",
+    confidence: 0.5,
+    note: "Signed twice",
+    video: new Uint8Array([1, 2, 3]),
+    blob: "blob:https://x/123",
+    frame: "data:image/png;base64,AAAA",
+    email: "someone@example.com",
+  });
+  assert.deepEqual(Object.keys(r).sort(), ["appVersion", "confidence", "heard", "note", "target"]);
+  assert.equal(r.appVersion, "v8");
+  assert.equal(r.confidence, 0.5);
+  const json = JSON.stringify(r);
+  assert.doesNotMatch(json, /blob:|data:|video|email|someone/);
+  const big = buildMissReport({ target: "a".repeat(500), heard: "b".repeat(900), note: "c".repeat(900), confidence: undefined });
+  assert.equal(big.target.length, REPORT_LIMITS.target);
+  assert.equal(big.heard.length, REPORT_LIMITS.heard);
+  assert.equal(big.note.length, REPORT_LIMITS.note);
+  assert.equal(big.confidence, null);
+  assert.equal(buildMissReport({ confidence: "0.7" }).confidence, null);
+  assert.equal(buildMissReport({ confidence: NaN }).confidence, null);
+  assert.equal(buildMissReport({ confidence: 1.7 }).confidence, 1);
+  assert.equal(formatConfidence(null), "Not provided");
+  assert.equal(formatConfidence(0.5), "50%");
+  const text = formatMissReportText({ target: "Book", heard: "", confidence: null });
+  assert.match(text, /Target phrase: Book/);
+  assert.match(text, /Confidence: Not provided/);
+});
+
+test("v8 'Report this miss' is a small footer link after the lesson content, with a text-only dialog", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const footerStart = html.indexOf('<footer class="site-footer">');
+  const linkPos = html.indexOf('id="btn-report-miss"');
+  assert.ok(footerStart > 0 && linkPos > footerStart, "link is inside the footer");
+  assert.ok(linkPos > html.indexOf("</main>"), "link is after main content");
+  assert.match(html, /<button type="button" id="btn-report-miss" class="footer-report-link"[^>]*>Report this miss<\/button>/);
+  for (const id of ["report-backdrop", "report-dialog", "report-target", "report-heard", "report-confidence", "report-note", "btn-send-report", "btn-copy-report", "btn-cancel-report", "btn-close-report"]) {
+    assert.ok(html.includes('id="' + id + '"'), id);
+  }
+  assert.ok(html.includes("Text only &mdash; no video, camera frames, or personal info is sent. Reports are reviewed by a person before any app update."));
+  assert.match(html, /id="report-note" maxlength="280"/);
+  const dialog = html.slice(html.indexOf('id="report-backdrop"'), html.indexOf('id="report-backdrop"') + 3000);
+  assert.doesNotMatch(dialog, /type="file"|<video|capture=/);
 });

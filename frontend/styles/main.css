@@ -567,3 +567,29 @@ html.high-contrast #step-2[data-stage="test"] #camera-pane .pane-media {
   #record-block .record-actions { gap: .5rem; }
   #record-block #btn-sample { width: 100%; font-size: .9rem; padding: .5rem .85rem; }
 }
+
+/* v8: discreet text-only "Report this miss" link tucked in the footer (below all lesson content). */
+.site-footer .footer-report-line { margin: .45rem 0 0; }
+.footer-report-link {
+  font: inherit; font-size: .82rem; color: var(--ink-muted); background: none; border: none;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer; padding: .1rem 0;
+}
+.footer-report-link:hover { color: var(--ink); }
+.footer-report-link:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.report-dialog { width: min(460px, 100%); }
+.report-intro { margin: 0 0 .6rem; }
+.report-form { display: flex; flex-direction: column; gap: .3rem; }
+.report-label { font-weight: 600; font-size: .92rem; margin-top: .35rem; }
+.report-optional { font-weight: 400; color: var(--ink-muted); }
+.report-form input, .report-form textarea {
+  font: inherit; font-size: 1rem; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: .5rem .6rem; width: 100%; box-sizing: border-box;
+}
+.report-form textarea { resize: vertical; min-height: 3.6rem; }
+.report-confidence-line { margin: .45rem 0 0; font-size: .92rem; color: var(--ink-muted); }
+.report-privacy { margin: .7rem 0 .2rem; font-size: .84rem; color: var(--ink-muted); background: var(--surface-soft); border-radius: var(--radius-sm); padding: .5rem .65rem; }
+.report-status { margin: .3rem 0 0; font-size: .92rem; font-weight: 600; }
+.report-status[data-kind="ok"] { color: var(--success-ink); }
+.report-status[data-kind="warn"] { color: var(--warn-ink); }
+.report-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; }
+html.high-contrast .report-privacy { background: #0b0b0b; }

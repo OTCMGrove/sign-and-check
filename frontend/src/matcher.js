@@ -30,6 +30,13 @@ const CANONICAL_SYNONYMS = new Map([
   ["books", "book"],
   ["ok", "okay"],
   ["restroom", "bathroom"],
+  // v8: unambiguous bathroom synonyms ("bath" is deliberately NOT mapped: "take a bath" is a different sign).
+  ["bathrooms", "bathroom"],
+  ["restrooms", "bathroom"],
+  ["washroom", "bathroom"],
+  ["washrooms", "bathroom"],
+  ["toilet", "bathroom"],
+  ["toilets", "bathroom"],
   ["im", "i am"],
   ["lets", "let us"],
   ["dont", "do not"],

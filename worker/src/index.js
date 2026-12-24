@@ -34,6 +34,7 @@ import {
   uploadMediaFile,
   waitForFileReady,
 } from "./signspeak.js";
+import { handleMissReport } from "./reports.js";
 
 const ALLOWED_SLR_MODELS = new Set([
   "iris.5.glimpse",
@@ -78,6 +79,11 @@ export function createWorkerHandler({ fetchImpl = fetch, sleepImpl, quotaStore }
 
       const cors = originCheck.headers;
       const store = resolveStore(env);
+
+      // 1b. Route: POST /api/report (v8 text-only "Report this miss"; independent of Sign-Speak, never uses quota)
+      if (path === "/api/report" && request.method === "POST") {
+        return await handleMissReport(request, env, cors, jsonResponse);
+      }
 
       // 2. Health endpoint (unmetered, never exposes secrets)
       if (isHealth) {

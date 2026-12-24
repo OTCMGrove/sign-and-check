@@ -24,3 +24,8 @@ POLL_INTERVAL_MS = "1500"
 # [[kv_namespaces]]
 # binding = "RATE_LIMIT_KV"
 # id = "<your-kv-namespace-id>"
+
+# v8: text-only "Report this miss" storage (free-tier KV namespace, 90-day TTL per report)
+[[kv_namespaces]]
+binding = "MISS_REPORTS"
+id = "c295fa8ef34449258dc9a5adb9c0c845"

@@ -26,7 +26,8 @@ import {
   resolveReferenceSource,
   DEMO_HELLO_CLIPS,
 } from "./avatars.js";
-import { checkProxyHealth, translateClipViaProxy, generateReferenceSignViaProxy } from "./api.js";
+import { checkProxyHealth, translateClipViaProxy, generateReferenceSignViaProxy, sendMissReportViaProxy } from "./api.js";
+import { buildMissReport, formatMissReportText, formatConfidence, APP_VERSION } from "./report.js";
 import {
   recordingFilename,
   preferredRecordingTypes,
@@ -85,6 +86,8 @@ let isRecording = false;
 let isCountingDown = false;
 let countdownToken = 0;
 let lastResultWasSample = false;
+// Text-only snapshot of the most recent checked attempt, used to prefill "Report this miss".
+let lastCheckedAttempt = null; // { phraseId, target, heard, confidence }
 
 const sessionAvatarCache = new Map(); // cacheKey(text, avatar) -> { url, avatar }
 const failedAvatars = new Set();
@@ -1058,6 +1061,12 @@ function renderGradeCard(grade, bestInfo) {
 function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false, durationSeconds = null } = {}) {
   lastResultWasSample = Boolean(sample);
   const { phrase } = currentPhrase();
+  lastCheckedAttempt = {
+    phraseId: phrase.id,
+    target: String(phrase.target || ""),
+    heard: typeof apiResult?.text === "string" ? apiResult.text : "",
+    confidence: typeof apiResult?.confidence === "number" ? apiResult.confidence : null,
+  };
   const grade = gradeAttempt({
     target: phrase.target,
     acceptedVariants: phrase.acceptedVariants || [],
@@ -1180,6 +1189,127 @@ function nextPhrase() {
 }
 
 /* ---------------- Events ---------------- */
+
+
+/* ---------------- Report this miss (text only, v8) ---------------- */
+
+const reportEls = {
+  link: $("btn-report-miss"),
+  backdrop: $("report-backdrop"),
+  close: $("btn-close-report"),
+  cancel: $("btn-cancel-report"),
+  form: $("report-form"),
+  target: $("report-target"),
+  heard: $("report-heard"),
+  confidence: $("report-confidence"),
+  note: $("report-note"),
+  status: $("report-status"),
+  send: $("btn-send-report"),
+  copy: $("btn-copy-report"),
+};
+let reportConfidence = null;
+let reportReturnFocus = null;
+
+function setReportStatus(message, kind) {
+  reportEls.status.textContent = message || "";
+  reportEls.status.hidden = !message;
+  if (kind) reportEls.status.dataset.kind = kind;
+  else delete reportEls.status.dataset.kind;
+}
+
+function currentReportPayload() {
+  return buildMissReport({
+    target: reportEls.target.value,
+    heard: reportEls.heard.value,
+    confidence: reportConfidence,
+    note: reportEls.note.value,
+    appVersion: APP_VERSION,
+  });
+}
+
+function openReport() {
+  const { phrase } = currentPhrase();
+  const last = lastCheckedAttempt && lastCheckedAttempt.phraseId === phrase.id ? lastCheckedAttempt : null;
+  reportEls.target.value = (last ? last.target : phrase.target) || "";
+  reportEls.heard.value = last ? last.heard : "";
+  reportConfidence = last ? last.confidence : null;
+  reportEls.confidence.textContent = formatConfidence(reportConfidence);
+  reportEls.note.value = "";
+  reportEls.send.disabled = false;
+  setReportStatus("", null);
+  const fb = $("report-copy-fallback");
+  if (fb) fb.hidden = true;
+  reportReturnFocus = document.activeElement;
+  reportEls.backdrop.hidden = false;
+  reportEls.target.focus();
+}
+
+function closeReport() {
+  reportEls.backdrop.hidden = true;
+  if (reportReturnFocus && typeof reportReturnFocus.focus === "function") reportReturnFocus.focus();
+}
+
+async function copyReportText() {
+  const text = formatMissReportText(currentReportPayload());
+  try {
+    if (!(navigator.clipboard && navigator.clipboard.writeText)) throw new Error("clipboard_unavailable");
+    await navigator.clipboard.writeText(text);
+    setReportStatus("Report text copied. You can paste it and send it to us.", "ok");
+  } catch {
+    // Fallback for browsers that block clipboard access: show the text selected so it can be copied by hand.
+    let box = $("report-copy-fallback");
+    if (!box) {
+      box = document.createElement("textarea");
+      box.id = "report-copy-fallback";
+      box.readOnly = true;
+      box.rows = 6;
+      box.setAttribute("aria-label", "Report text to copy");
+      reportEls.status.insertAdjacentElement("afterend", box);
+    }
+    box.value = text;
+    box.hidden = false;
+    box.focus();
+    box.select();
+    setReportStatus("Copying was blocked by the browser. The report text is selected below — copy it and send it to us.", "warn");
+  }
+}
+
+async function submitReport(ev) {
+  ev.preventDefault();
+  const payload = currentReportPayload();
+  if (!payload.target) {
+    setReportStatus("Please type the word or phrase you were trying to sign.", "warn");
+    reportEls.target.focus();
+    return;
+  }
+  if (isDemoMode() || !appState.proxyUrl) {
+    setReportStatus("Demo Mode is on, so nothing is sent. Use “Copy report text” to save this report.", "warn");
+    return;
+  }
+  reportEls.send.disabled = true;
+  setReportStatus("Sending…", null);
+  try {
+    const res = await sendMissReportViaProxy({ baseUrl: appState.proxyUrl, report: payload });
+    if (!(res && res.ok)) throw new Error("not_ok");
+    setReportStatus("Thank you! Your text-only report was sent.", "ok");
+  } catch {
+    setReportStatus("Couldn’t send right now. Use “Copy report text” and send it to us instead.", "warn");
+  } finally {
+    reportEls.send.disabled = false;
+  }
+}
+
+if (reportEls.link) {
+  reportEls.link.addEventListener("click", openReport);
+  reportEls.close.addEventListener("click", closeReport);
+  reportEls.cancel.addEventListener("click", closeReport);
+  reportEls.copy.addEventListener("click", copyReportText);
+  reportEls.form.addEventListener("submit", submitReport);
+  reportEls.backdrop.addEventListener("click", (ev) => { if (ev.target === reportEls.backdrop) closeReport(); });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !reportEls.backdrop.hidden) closeReport();
+  });
+}
 
 el.btnSettings.addEventListener("click", openSettings);
 el.btnCloseSettings.addEventListener("click", closeSettings);
