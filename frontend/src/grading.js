@@ -12,6 +12,8 @@
  *  - Whatever Sign-Speak returned as text is always shown, even at low confidence.
  *  - A low-confidence result that still matches the target is graded as the match it is,
  *    with a calm note that says how confident Sign-Speak was.
+ *  - When Sign-Speak catches the target inside a longer read with extra words, it passes
+ *    with a transparent note explaining what Sign-Speak heard.
  */
 
 import { evaluateAttempt, compareWords, tokenize } from "./matcher.js";
@@ -71,10 +73,6 @@ function confidencePercent(confidence) {
 
 /**
  * @param {number|null} [durationSeconds] Length of the learner's recorded clip, if known.
- * @returns {{score:number, band:string, badge:string, message:string, note:string, honest:string,
- *   target:string, recognizedText:string, recognizedClearly:boolean, lowConfidence:boolean,
- *   targetWords:{word:string,status:string}[], recognizedWords:{word:string,status:string}[],
- *   tips:string[], evaluation:object}}
  */
 export function gradeAttempt({ target, acceptedVariants = [], recognizedText = "", confidence = null, durationSeconds = null }) {
   const variants = (acceptedVariants || []).filter(Boolean);
@@ -84,13 +82,14 @@ export function gradeAttempt({ target, acceptedVariants = [], recognizedText = "
   const unclear = evaluation.outcome === "unclear";
   const recognizedClearly = !unclear;
   const lowConfidence = Boolean(evaluation.lowConfidence);
+  const containedInLongerRead = Boolean(evaluation.containedInLongerRead);
   const pct = confidencePercent(evaluation.confidence);
 
   let score;
   if (unclear) {
     score = 0;
   } else if (evaluation.outcome === "matched") {
-    // Sign-Speak understood the target (exact, synonym, or accepted variant) -> a pass.
+    // Sign-Speak understood the target (exact, synonym, accepted variant, or target inside longer read) -> a pass.
     score = Math.max(PASS_MIN, clampScore(evaluation.score));
   } else {
     // Partial overlap: use the word-level similarity, but never show a partial as a pass.
@@ -115,12 +114,17 @@ export function gradeAttempt({ target, acceptedVariants = [], recognizedText = "
   const durLabel = shortClip && Number(dur.toFixed(1)) >= SHORT_CLIP_SECONDS ? dur.toFixed(2) : dur.toFixed(1);
 
   let message;
-  let note = "";
+  const noteParts = [];
   if (band === "passed") {
-    message = "Sign-Speak understood your sign as “" + target.replace(/[.!?]+$/, "") + "”. Great work!";
-    if (lowConfidence && pct) note = "Low confidence (" + pct + ") — Sign-Speak still matched the sign.";
+    message = "Sign-Speak understood your sign as “" + displayText(target) + "”. Great work!";
+    if (containedInLongerRead) {
+      noteParts.push("Sign-Speak caught “" + displayText(target) + "” inside a longer read (heard: “" + displayText(recognized) + "”).");
+    }
+    if (lowConfidence && pct) {
+      noteParts.push("Low confidence (" + pct + ") — Sign-Speak still matched the sign.");
+    }
   } else if (band === "almost") {
-    message = "Sign-Speak understood part of it. Compare the words below, then try once more.";
+    message = "Sign-Speak heard: “" + displayText(recognized) + "” — part of it matched. Try once more!";
   } else if (!recognized) {
     message = shortClip
       ? "Clip was very short (" + durLabel + "s) — Sign-Speak can miss quick signs. Try recording for at least 3 seconds, pausing a beat before and after your sign."
@@ -129,8 +133,9 @@ export function gradeAttempt({ target, acceptedVariants = [], recognizedText = "
     // Low-confidence text that did not match: show it honestly instead of hiding it.
     message = "Sign-Speak heard: “" + displayText(recognized) + "” (low confidence" + (pct ? ", " + pct : "") + ").";
   } else {
-    message = "Sign-Speak understood something different this time. Watch the signer again and copy it slowly.";
+    message = "Sign-Speak heard: “" + displayText(recognized) + "” — try signing “" + displayText(target) + "” again.";
   }
+  const note = noteParts.join(" ");
 
   // Coaching for a miss: a short clip gets the "record longer" tip first.
   let tips = [];
@@ -152,6 +157,7 @@ export function gradeAttempt({ target, acceptedVariants = [], recognizedText = "
     recognizedText: recognized,
     recognizedClearly,
     lowConfidence,
+    containedInLongerRead,
     targetWords,
     recognizedWords: recWords,
     tips,

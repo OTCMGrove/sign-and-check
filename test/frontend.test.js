@@ -171,7 +171,7 @@ test("index.html offers the custom phrase text box and the 1-2-3 Copy & Sign Alo
   assert.ok(html.includes("Or type any word or phrase you want to learn"));
   assert.ok(html.includes("Show Me How to Sign It"));
   assert.ok(html.includes('id="custom-input"'));
-  for (const id of ["avatar-video", "camera-preview", "btn-record", "btn-stop", "btn-loop", "btn-hide-avatar", "btn-sample", "replay-avatar-video", "replay-you-video"]) {
+  for (const id of ["avatar-video", "camera-preview", "btn-start-test", "btn-record", "btn-cancel-test", "btn-loop", "btn-hide-avatar", "btn-sample", "replay-avatar-video", "replay-you-video"]) {
     assert.ok(html.includes('id="' + id + '"'), id);
   }
   for (const sp of ["0.25", "0.35", "0.5", "0.75", "1"]) assert.ok(html.includes('data-speed="' + sp + '"'), sp);
@@ -429,16 +429,15 @@ test("v3: orientation tab label reads Mirrored (subtitle and Face-to-Face unchan
   assert.match(htmlSrc, /id="orientation-help" class="orientation-help">Match your hands on the same side of the screen<\/p>/);
 });
 
-test("v3: 8 second recording limit, clear countdown text, time-left badge, shrinking bar, and instructions", () => {
-  assert.match(appSrc, /const MAX_RECORD_SECONDS = 8;/);
-  assert.match(htmlSrc, /3-2-1 countdown, then up to 8 seconds to sign\. Tap Stop when done\./);
-  assert.match(appSrc, /"Get ready… 3", "Get ready… 2", "Get ready… 1", "Sign now! \(" \+ MAX_RECORD_SECONDS \+ "s\)"/);
+test("v3/v7: fixed 4.5 second auto-stop window, clear countdown text, time-left badge, shrinking bar, and instructions", () => {
+  assert.match(appSrc, /const MAX_RECORD_SECONDS = FIXED_TEST_SECONDS;/);
+  assert.match(htmlSrc, /3-2-1 countdown, then a fixed 4\.5-second window/);
+  assert.match(appSrc, /"Get ready… 3", "Get ready… 2", "Get ready… 1", "Sign now! \(" \+ MAX_RECORD_SECONDS\.toFixed\(1\) \+ "s\)"/);
   assert.match(appSrc, /"REC · " \+ remaining\.toFixed\(1\) \+ "s left"/);
   assert.match(appSrc, /const remaining = Math\.max\(0, MAX_RECORD_SECONDS - elapsed\);/);
   assert.match(htmlSrc, /id="rec-progress"/);
   assert.match(cssSrc, /\.rec-progress-fill/);
-  assert.match(appSrc, /Signing… tap Stop when done \(auto-stops at /);
-  // instruction visible on phones (record-help no longer hidden on mobile)
+  assert.match(appSrc, /Signing… auto-stops at /);
   assert.doesNotMatch(cssSrc, /\.record-help \{ display: none; \}/);
 });
 
@@ -668,9 +667,9 @@ test("v6: empty recognition on a short clip (< 2.5s) coaches a longer take; norm
   assert.match(shortNoise.tips[0], /only 1\.2s/);
 });
 
-test("v6: recording hint near Record, clip length shown while checking, duration passed to grading, v5 recorder fix intact", () => {
-  assert.match(htmlSrc, /Aim for about 3 seconds &mdash; pause a beat before and after your sign\./);
-  assert.match(appSrc, /Aim for about 3 seconds \\u2014 pause a beat before and after your sign\./);
+test("v6/v7: recording hint near Test, clip length shown while checking, duration passed to grading, v5 recorder fix intact", () => {
+  assert.match(htmlSrc, /fixed 4\.5-second window &mdash; stops automatically\./);
+  assert.match(appSrc, /fixed " \+[\s\S]*?MAX_RECORD_SECONDS\.toFixed\(1\) \+[\s\S]*?"-second window — stops automatically\./);
   assert.match(appSrc, /\(Your clip: " \+ recordedDuration\.toFixed\(1\) \+ "s\)/);
   assert.match(appSrc, /durationSeconds: recordedDuration \}\);/);
   assert.match(appSrc, /durationSeconds: sample \? null : durationSeconds/);
@@ -680,4 +679,176 @@ test("v6: recording hint near Record, clip length shown while checking, duration
   assert.doesNotMatch(appSrc, /padStart|ffmpeg|concat/i);
   assert.match(appSrc, /mediaRecorder\.start\(\);/);
   assert.match(htmlSrc, /Match your hands on the same side of the screen/);
+});
+
+/* ---------------- v7: two-stage Practice Live -> Test, grading fixes & reliable sign order ---------------- */
+
+import {
+  STAGE_PRACTICE,
+  STAGE_TEST,
+  FIXED_TEST_SECONDS,
+  ESCAPE_HATCH_MISSES,
+  createStageState,
+  enterTestStage,
+  enterPracticeStage,
+  resetForNewSign,
+  applyTestOutcome,
+  shouldShowEscapeHatch,
+  markSignSkipped,
+} from "../frontend/src/stageFlow.js";
+
+test("v7: natural variant passes for Sorry, Hello, Book, and Thank you (from live diagnostic table)", () => {
+  const starter = PRACTICE_DECKS[0].phrases;
+  const byId = Object.fromEntries(starter.map((p) => [p.id, p]));
+
+  // Sorry -> "I'm sorry." @ 0.899 (previously graded "almost" 50)
+  const sorry1 = gradeAttempt({ target: byId["starter-sorry"].target, acceptedVariants: byId["starter-sorry"].acceptedVariants, recognizedText: "I'm sorry.", confidence: 0.899 });
+  assert.equal(sorry1.band, "passed");
+  assert.ok(sorry1.score >= 90);
+  // Even as a custom word without acceptedVariants, "I'm sorry." passes Sorry
+  const sorryCustom = gradeAttempt({ target: "Sorry", recognizedText: "I'm sorry.", confidence: 0.899 });
+  assert.equal(sorryCustom.band, "passed");
+
+  // Hello -> "Hi, nice to meet you.", "Hello!", "Hi"
+  for (const txt of ["Hi, nice to meet you.", "Hello!", "Hi"]) {
+    const h = gradeAttempt({ target: byId["starter-hello"].target, acceptedVariants: byId["starter-hello"].acceptedVariants, recognizedText: txt, confidence: 0.969 });
+    assert.equal(h.band, "passed", txt);
+  }
+
+  // Book -> "A book.", "Book", "Books"
+  for (const txt of ["A book.", "Book", "Books"]) {
+    const b = gradeAttempt({ target: byId["family-book"].target, acceptedVariants: byId["family-book"].acceptedVariants, recognizedText: txt, confidence: 0.999 });
+    assert.equal(b.band, "passed", txt);
+  }
+
+  // Thank you -> "Thank you.", "Thank you very much."
+  for (const txt of ["Thank you.", "Thank you very much."]) {
+    const t = gradeAttempt({ target: byId["starter-thank-you"].target, acceptedVariants: byId["starter-thank-you"].acceptedVariants, recognizedText: txt, confidence: 0.869 });
+    assert.equal(t.band, "passed", txt);
+  }
+});
+
+test("v7: target word inside longer Sign-Speak read passes with transparent note; genuine misses still fail", () => {
+  const pleasePhrase = PRACTICE_DECKS.flatMap((d) => d.phrases).find((p) => p.id === "greet-please");
+  assert.ok(pleasePhrase);
+
+  // Real diagnostic outputs where Sign-Speak heard "Please" plus filler
+  const p1 = gradeAttempt({
+    target: pleasePhrase.target,
+    acceptedVariants: pleasePhrase.acceptedVariants,
+    recognizedText: "Please, please. Tom is sympathetic.",
+    confidence: 0.244,
+  });
+  assert.equal(p1.band, "passed");
+  assert.equal(p1.containedInLongerRead, true);
+  assert.equal(p1.lowConfidence, true);
+  assert.match(p1.note, /longer read/i);
+  assert.match(p1.note, /Low confidence \(24%\)/);
+
+  const p2 = gradeAttempt({
+    target: pleasePhrase.target,
+    acceptedVariants: pleasePhrase.acceptedVariants,
+    recognizedText: "Please, please. I'm a little bit nervous.",
+    confidence: 0.325,
+  });
+  assert.equal(p2.band, "passed");
+  assert.equal(p2.containedInLongerRead, true);
+  assert.match(p2.note, /longer read/i);
+
+  // Genuine misses MUST still fail and show what Sign-Speak heard
+  for (const [target, heard, conf] of [
+    ["Please", "Tom is sympathetic.", 0.151],
+    ["Please", "Thank you for watching this video.", 0.282],
+    ["Please", "Something about a door.", 0.45],
+    ["Please", "door", 0.82],
+    ["Book", "Let me show you.", 0.601],
+  ]) {
+    const m = gradeAttempt({ target, recognizedText: heard, confidence: conf });
+    assert.equal(m.band, "try-again", target + " vs " + heard);
+    assert.equal(m.recognizedText, heard);
+    assert.match(m.message, /Sign-Speak heard:/);
+  }
+});
+
+test("v7: lesson sequence leads with 5/5 reliable signs (Hello -> Thank you -> Book -> Sorry) and places Please later", () => {
+  const firstFour = PRACTICE_DECKS[0].phrases.map((p) => p.target);
+  assert.deepEqual(firstFour, ["Hello", "Thank you", "Book", "Sorry"]);
+  const allTargets = PRACTICE_DECKS.flatMap((d) => d.phrases.map((p) => p.target));
+  const pleaseIdx = allTargets.indexOf("Please");
+  assert.ok(pleaseIdx >= 4, "Please stays available but comes after the 4 most reliable signs (idx=" + pleaseIdx + ")");
+});
+
+test("v7: two-stage Practice Live -> Test state machine, 3-miss escape hatch, and skipped signs stay unmastered", () => {
+  assert.equal(FIXED_TEST_SECONDS, 4.5);
+  assert.equal(ESCAPE_HATCH_MISSES, 3);
+
+  let s = createStageState();
+  assert.equal(s.stage, STAGE_PRACTICE);
+  assert.equal(shouldShowEscapeHatch(s), false);
+
+  s = enterTestStage(s);
+  assert.equal(s.stage, STAGE_TEST);
+
+  // Miss 1 and 2 stay on Stage 2 without escape hatch
+  s = applyTestOutcome(s, { passed: false });
+  assert.equal(s.stage, STAGE_TEST);
+  assert.equal(s.consecutiveMisses, 1);
+  assert.equal(shouldShowEscapeHatch(s), false);
+
+  s = applyTestOutcome(s, { passed: false });
+  assert.equal(s.consecutiveMisses, 2);
+  assert.equal(shouldShowEscapeHatch(s), false);
+
+  // Miss 3 reveals escape hatch
+  s = applyTestOutcome(s, { passed: false });
+  assert.equal(s.consecutiveMisses, 3);
+  assert.equal(shouldShowEscapeHatch(s), true);
+
+  // Practice again returns to Stage 1
+  const back = enterPracticeStage(s);
+  assert.equal(back.stage, STAGE_PRACTICE);
+  assert.equal(shouldShowEscapeHatch(back), false);
+
+  // Skip for now resets to Stage 1 for next sign and keeps skipped sign out of mastered
+  const skipped = markSignSkipped(s, "greet-please");
+  assert.equal(skipped.stage, STAGE_PRACTICE);
+  assert.equal(skipped.consecutiveMisses, 0);
+  assert.equal(skipped.passed, false);
+  assert.deepEqual(skipped.skippedIds, ["greet-please"]);
+
+  // Passing resets miss count and hides escape hatch
+  const passed = applyTestOutcome(s, { passed: true });
+  assert.equal(passed.stage, STAGE_TEST);
+  assert.equal(passed.passed, true);
+  assert.equal(passed.consecutiveMisses, 0);
+  assert.equal(shouldShowEscapeHatch(passed), false);
+
+  // Switching sign resets to Stage 1 Practice
+  const nextSign = resetForNewSign(passed);
+  assert.equal(nextSign.stage, STAGE_PRACTICE);
+  assert.equal(nextSign.passed, false);
+});
+
+test("v7: UI contracts for two-stage Practice -> Test, framing guide, Cancel, Sign-Speak heard, and 14s sample note", () => {
+  for (const id of [
+    "stage-pill",
+    "framing-guide",
+    "framing-tip",
+    "practice-actions-bar",
+    "test-actions-bar",
+    "btn-start-test",
+    "btn-cancel-test",
+    "btn-back-practice",
+    "results-heard",
+    "escape-hatch",
+    "btn-practice-again",
+    "btn-skip-sign",
+  ]) {
+    assert.ok(htmlSrc.includes('id="' + id + '"'), "missing #" + id);
+  }
+  assert.match(htmlSrc, /Stage 1 of 2 &middot; Practice/);
+  assert.match(htmlSrc, /I&rsquo;m ready &mdash; Test me/);
+  assert.match(htmlSrc, /14-second clip signing &ldquo;Every day, my daughter and I read a book together.&rdquo;/);
+  assert.match(appSrc, /mediaRecorder\.start\(\);/);
+  assert.doesNotMatch(appSrc, /mediaRecorder\.start\(\s*\d/);
 });
