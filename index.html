@@ -261,6 +261,7 @@
   <footer class="site-footer">
     <div class="container">
       <p>Sign &amp; Check &middot; Built by Perpetual Grove Software Engineering &amp; Research for the Sign-Speak IRIS 5 Hackathon. Your progress stays in your browser. No account needed.</p>
+      <p class="footer-report-line"><button type="button" id="btn-report-miss" class="footer-report-link" aria-haspopup="dialog" aria-controls="report-dialog">Report this miss</button></p>
     </div>
   </footer>
 
@@ -285,6 +286,33 @@
         <p id="tech-status" class="help-text">Checking&hellip;</p>
         <p class="help-text">Sign checking uses Sign-Speak IRIS 5. Signer videos use Sign-Speak sign generation. The API key stays on PG-SER&rsquo;s Cloudflare Worker proxy and never reaches the browser.</p>
       </details>
+    </div>
+  </div>
+
+  <!-- Report this miss dialog (text only) -->
+  <div id="report-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog report-dialog" id="report-dialog" role="dialog" aria-modal="true" aria-labelledby="report-title">
+      <div class="modal-header">
+        <h2 id="report-title">Report this miss</h2>
+        <button type="button" id="btn-close-report" class="btn btn-ghost" aria-label="Close report">Close</button>
+      </div>
+      <p class="help-text report-intro">Tried a word or phrase that didn&rsquo;t work? Tell us what happened so we can make Sign &amp; Check stronger.</p>
+      <form id="report-form" class="report-form" novalidate>
+        <label for="report-target" class="report-label">Target phrase</label>
+        <input type="text" id="report-target" maxlength="160" autocomplete="off">
+        <label for="report-heard" class="report-label">What Sign-Speak heard</label>
+        <input type="text" id="report-heard" maxlength="300" autocomplete="off" placeholder="Leave blank if nothing was recognized">
+        <p class="report-confidence-line">Confidence score: <strong id="report-confidence">Not provided</strong></p>
+        <label for="report-note" class="report-label">Optional note <span class="report-optional">(up to 280 characters)</span></label>
+        <textarea id="report-note" maxlength="280" rows="3" placeholder="For example: Signed &lsquo;bathroom&rsquo; twice with good lighting"></textarea>
+        <p class="report-privacy">Text only &mdash; no video, camera frames, or personal info is sent. Reports are reviewed by a person before any app update.</p>
+        <p id="report-status" class="report-status" role="status" aria-live="polite" hidden></p>
+        <div class="report-actions">
+          <button type="submit" id="btn-send-report" class="btn btn-primary">Send report</button>
+          <button type="button" id="btn-copy-report" class="btn btn-secondary">Copy report text</button>
+          <button type="button" id="btn-cancel-report" class="btn btn-ghost">Cancel</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -21,7 +21,7 @@ function defaultState() {
       largeText: false,
       reducedMotion: false,
       captions: false,
-      avatar: "default-female",
+      avatar: "v2-subject-2",
       orientation: "side-by-side",
     },
     proxyUrl: DEFAULT_PROXY_URL,
@@ -39,6 +39,8 @@ export function loadState() {
       preferences: {
         ...defaultState().preferences,
         ...(parsed.preferences || {}),
+        // Migrate older 5-signer choices to the 3 kept v2 signers.
+        avatar: migrateAvatarId(parsed.preferences && parsed.preferences.avatar),
       },
       masteredIds: Array.isArray(parsed.masteredIds) ? parsed.masteredIds : [],
       bestGrades: sanitizeBestGrades(parsed.bestGrades),
@@ -86,15 +88,27 @@ export function recordPracticeAttempt(state, { phraseId, matched }) {
   return next;
 }
 
-const VALID_AVATARS = new Set(["default-female", "default-male", "v2-subject-1", "v2-subject-2", "v2-subject-3"]);
+const DEFAULT_AVATAR = "v2-subject-2";
+const VALID_AVATARS = new Set(["v2-subject-2", "v2-subject-1", "v2-subject-3"]);
+const LEGACY_AVATARS = { "default-female": "v2-subject-2", "default-male": "v2-subject-1" };
 
-/** Saves the learner's signer avatar preference locally (invalid values fall back to default-female). */
+/**
+ * Maps any saved signer value onto one of the 3 kept signers:
+ * default-female -> v2-subject-2, default-male -> v2-subject-1, unknown/missing -> v2-subject-2.
+ */
+export function migrateAvatarId(id) {
+  if (typeof id === "string" && VALID_AVATARS.has(id)) return id;
+  if (typeof id === "string" && Object.prototype.hasOwnProperty.call(LEGACY_AVATARS, id)) return LEGACY_AVATARS[id];
+  return DEFAULT_AVATAR;
+}
+
+/** Saves the learner's signer avatar preference locally (legacy/invalid values are migrated to a kept signer). */
 export function setPreferredAvatar(state, avatarId) {
   const next = {
     ...state,
     preferences: {
       ...state.preferences,
-      avatar: VALID_AVATARS.has(avatarId) ? avatarId : "default-female",
+      avatar: migrateAvatarId(avatarId),
     },
   };
   saveState(next);
@@ -102,8 +116,7 @@ export function setPreferredAvatar(state, avatarId) {
 }
 
 export function getStoredAvatar(state) {
-  const id = state?.preferences?.avatar;
-  return VALID_AVATARS.has(id) ? id : "default-female";
+  return migrateAvatarId(state?.preferences?.avatar);
 }
 
 /* ---------------- Orientation preference ---------------- */
