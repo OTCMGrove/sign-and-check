@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sign &amp; Check — Learn ASL, one sign at a time</title>
-  <meta name="description" content="A simple, friendly way for kids and adults to learn American Sign Language: pick or type a word, watch the signer, copy and sign along, then check your sign.">
+  <meta name="description" content="A simple, friendly way for kids and adults to learn American Sign Language: pick or type a word, practice live beside the signer, then test until Sign-Speak recognizes your sign.">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles/main.css">
 </head>
@@ -25,7 +25,7 @@
   </header>
 
   <main id="main-content" class="container" tabindex="-1">
-    <p class="lede">Learn ASL in 3 easy steps: <strong>pick a word</strong>, <strong>watch and copy</strong>, then <strong>sign along and check</strong>.</p>
+    <p class="lede">Learn ASL in 2 easy stages: <strong>practice live</strong> beside the signer, then <strong>test</strong> until Sign-Speak recognizes your sign.</p>
 
     <!-- STEP 1 -->
     <section class="card step" id="step-1" aria-labelledby="step-1-heading">
@@ -36,7 +36,7 @@
 
       <div id="topic-pills" class="topic-pills" role="group" aria-label="Topics"></div>
       <div class="mastery-summary" id="mastery-summary">
-        <span id="mastery-summary-text" class="mastery-summary-text">0 / 16 signs mastered</span>
+        <span id="mastery-summary-text" class="mastery-summary-text">0 / 19 signs mastered</span>
         <span class="mastery-bar" aria-hidden="true"><span id="mastery-bar-fill" class="mastery-bar-fill"></span></span>
         <button type="button" id="btn-reset-progress" class="btn-link" hidden>Reset progress</button>
       </div>
@@ -52,11 +52,17 @@
       </form>
     </section>
 
-    <!-- STEPS 2 & 3 -->
-    <section class="card step" id="step-2" aria-labelledby="step-2-heading">
-      <div class="step-head">
+    <!-- STEP 2: TWO-STAGE VIEW-YOURSELF SCREEN (PRACTICE LIVE -> TEST) -->
+    <section class="card step" id="step-2" data-stage="practice" aria-labelledby="step-2-heading">
+      <div class="step-head step-head-stage">
         <span class="step-num" aria-hidden="true">2</span>
-        <h2 id="step-2-heading">Watch &amp; practice along</h2>
+        <div class="step-head-copy">
+          <h2 id="step-2-heading">Practice live &amp; test yourself</h2>
+          <div class="stage-bar" id="stage-bar" role="status" aria-live="polite">
+            <span id="stage-pill" class="stage-pill" data-stage="practice">Stage 1 of 2 &middot; Practice</span>
+            <span id="stage-subtext" class="stage-subtext">Copy the signer in your mirror &mdash; no grading yet.</span>
+          </div>
+        </div>
       </div>
 
       <div class="now-learning" aria-live="polite">
@@ -98,29 +104,48 @@
           <div class="pane-media">
             <video id="camera-preview" autoplay playsinline muted aria-label="Your live camera, mirrored like a mirror"></video>
             <video id="recorded-preview" class="mirrored" playsinline muted controls hidden aria-label="Your recording"></video>
+            <div id="framing-guide" class="framing-guide" hidden aria-hidden="true">
+              <svg viewBox="0 0 320 240" preserveAspectRatio="none" focusable="false">
+                <ellipse cx="160" cy="72" rx="34" ry="42" />
+                <path d="M92 232 C98 158, 122 132, 160 132 C198 132, 222 158, 228 232" />
+                <rect x="24" y="18" width="272" height="204" rx="14" />
+              </svg>
+              <span class="framing-guide-label">Head, shoulders &amp; hands inside box</span>
+            </div>
             <div id="camera-placeholder" class="pane-overlay pane-message">
-              <p id="camera-placeholder-text">Turn on your camera to practice in the mirror and sign along.</p>
+              <p id="camera-placeholder-text">Turn on your camera to practice in the mirror and test your sign.</p>
               <button type="button" id="btn-enable-camera" class="btn btn-primary">Turn On My Camera</button>
               <p class="privacy-note">Video only &mdash; sound is never recorded.</p>
             </div>
             <div id="countdown-overlay" class="countdown-overlay" hidden aria-live="assertive"></div>
-            <div id="rec-badge" class="rec-badge" hidden><span class="rec-dot" aria-hidden="true"></span> <strong id="rec-timer">REC &middot; 8.0s left</strong></div>
+            <div id="rec-badge" class="rec-badge" hidden><span class="rec-dot" aria-hidden="true"></span> <strong id="rec-timer">REC &middot; 4.5s left</strong></div>
             <div id="rec-progress" class="rec-progress" hidden aria-hidden="true"><div id="rec-progress-fill" class="rec-progress-fill"></div></div>
           </div>
           <div id="camera-caption" class="caption" hidden>You</div>
         </figure>
       </div>
 
+      <p id="framing-tip" class="framing-tip">Framing tip: keep your head, shoulders, and hands clearly in frame.</p>
+
       <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
 
-      <!-- Results -->
+      <!-- Results (Stage 2 Test & Sample Clip) -->
       <section id="results" class="results" aria-labelledby="results-heading" aria-live="polite" hidden>
         <h3 id="results-heading" class="results-heading"></h3>
+        <p id="results-heard" class="results-heard" hidden></p>
         <p id="results-message" class="results-message"></p>
 
-        <div class="results-actions">
-          <button type="button" id="btn-try-again" class="btn btn-primary">Try Again</button>
-          <button type="button" id="btn-next" class="btn btn-secondary">Next Word &rarr;</button>
+        <div class="results-actions" id="results-actions">
+          <button type="button" id="btn-try-again" class="btn btn-primary">Try again</button>
+          <button type="button" id="btn-next" class="btn btn-secondary">Next sign &rarr;</button>
+        </div>
+
+        <div id="escape-hatch" class="escape-hatch" hidden>
+          <p class="escape-hatch-note">Still not picking it up? Sign-Speak can miss a sign on tough lighting or angles &mdash; you can practice again or skip for now and come back later.</p>
+          <div class="escape-hatch-actions">
+            <button type="button" id="btn-practice-again" class="btn btn-secondary btn-sm">Practice again</button>
+            <button type="button" id="btn-skip-sign" class="btn btn-ghost btn-sm">Skip for now &rarr;</button>
+          </div>
         </div>
 
         <div id="grade-card" class="grade-card" data-band="passed" hidden>
@@ -154,7 +179,6 @@
           <p class="grade-honest" id="grade-honest">Graded by Sign-Speak&rsquo;s ASL recognition AI &mdash; measures whether an ASL recognizer understood your sign (not finger-by-finger scoring).</p>
         </div>
 
-
         <div class="replay-compare" id="replay-compare">
           <figure class="pane" id="replay-avatar-pane">
             <figcaption class="pane-label">The signer</figcaption>
@@ -175,7 +199,7 @@
 
         <dl class="result-details">
           <div><dt>You wanted to sign</dt><dd id="result-target"></dd></div>
-          <div><dt>We understood</dt><dd id="result-recognized"></dd></div>
+          <div><dt>Sign-Speak heard</dt><dd id="result-recognized"></dd></div>
         </dl>
         <div id="result-words" class="word-chips" aria-label="Word-by-word comparison"></div>
 
@@ -183,18 +207,32 @@
         <p class="honest-note">Your grade and progress are saved only on this device. Keep practicing &mdash; every try helps!</p>
       </section>
 
+      <!-- Action bar: Stage 1 Practice CTA -> Stage 2 Test controls -->
       <div class="record-block" id="record-block">
-        <div class="step-head step-head-record">
-          <span class="step-num" aria-hidden="true">3</span>
-          <h2 id="step-3-heading">Sign along &amp; check</h2>
+        <!-- Stage 1: Practice Live controls -->
+        <div id="practice-actions-bar" class="stage-actions-bar">
+          <div class="record-actions">
+            <button type="button" id="btn-start-test" class="btn btn-primary btn-lg">I&rsquo;m ready &mdash; Test me</button>
+            <button type="button" id="btn-sample" class="btn btn-secondary">Try Sample Clip (14s book sentence)</button>
+          </div>
+          <p class="help-text sample-note">No camera needed for the sample: checks a verified 14-second clip signing &ldquo;Every day, my daughter and I read a book together.&rdquo;</p>
         </div>
-        <div class="record-actions">
-          <button type="button" id="btn-record" class="btn btn-record btn-lg">&#9679; Record</button>
-          <button type="button" id="btn-stop" class="btn btn-danger btn-lg" hidden>&#9632; Stop &amp; Check</button>
-          <button type="button" id="btn-sample" class="btn btn-secondary">Try Sample Clip (no camera needed)</button>
+
+        <!-- Stage 2: Test controls -->
+        <div id="test-actions-bar" class="stage-actions-bar" hidden>
+          <div class="step-head step-head-record">
+            <span class="step-num" aria-hidden="true">3</span>
+            <h2 id="step-3-heading">Test your sign (Stage 2 of 2)</h2>
+          </div>
+          <div class="record-actions">
+            <button type="button" id="btn-record" class="btn btn-record btn-lg">&#9679; Start 4.5s Test</button>
+            <button type="button" id="btn-cancel-test" class="btn btn-secondary btn-lg" hidden>Cancel</button>
+            <button type="button" id="btn-back-practice" class="btn btn-ghost">← Back to Practice</button>
+          </div>
+          <p id="record-help" class="help-text record-help"><strong>3-2-1 countdown, then a fixed 4.5-second window &mdash; stops automatically.</strong> Pause a beat, sign clearly, and hold your finish until the bar ends.</p>
         </div>
-        <p id="record-help" class="help-text record-help"><strong>3-2-1 countdown, then up to 8 seconds to sign. Tap Stop when done.</strong> Aim for about 3 seconds &mdash; pause a beat before and after your sign.</p>
-        <p id="sample-credit" class="credit" hidden>Sample clip: &ldquo;ASL BOOK&rdquo; by Richard Goodrow (<a href="https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).</p>
+
+        <p id="sample-credit" class="credit" hidden>Sample clip (14s sentence: &ldquo;Every day, my daughter and I read a book together.&rdquo;): &ldquo;ASL BOOK&rdquo; by Richard Goodrow (<a href="https://commons.wikimedia.org/wiki/File:ASL_BOOK.ogv" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by/3.0" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>).</p>
       </div>
 
       <div class="avatar-controls" role="group" aria-label="Signer video controls">

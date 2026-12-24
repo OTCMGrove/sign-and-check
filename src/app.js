@@ -1,13 +1,25 @@
 import { PRACTICE_DECKS, SAMPLE_CLIP_FIXTURE, findPhrase } from "./decks.js";
 import { gradeAttempt } from "./grading.js";
-import { orientationDisplay, normalizeOrientation, ORIENTATION_MODES } from "./orientation.js";
-import { loadState, saveState, recordPracticeAttempt, setPreferredAvatar, getStoredAvatar, setPreferredOrientation, getStoredOrientation, progressKey, recordGrade, getBestGrade, resetProgress, DEMO_MODE_SENTINEL, DEFAULT_PROXY_URL } from "./storage.js";
+import { orientationDisplay, normalizeOrientation } from "./orientation.js";
 import {
-  SIGNER_AVATARS,
+  loadState,
+  saveState,
+  recordPracticeAttempt,
+  setPreferredAvatar,
+  getStoredAvatar,
+  setPreferredOrientation,
+  getStoredOrientation,
+  progressKey,
+  recordGrade,
+  getBestGrade,
+  resetProgress,
+  DEMO_MODE_SENTINEL,
+  DEFAULT_PROXY_URL,
+} from "./storage.js";
+import {
   DEFAULT_AVATAR_ID,
   avatarShortLabel,
   avatarThumb,
-  normalizeAvatarId,
   visibleAvatars,
   validateGeneration,
   cacheKey,
@@ -22,9 +34,24 @@ import {
   isUnreadableVideoError,
   UNREADABLE_VIDEO_MESSAGE,
 } from "./recording.js";
+import {
+  STAGE_PRACTICE,
+  STAGE_TEST,
+  FIXED_TEST_SECONDS,
+  createStageState,
+  enterTestStage,
+  enterPracticeStage,
+  resetForNewSign,
+  applyTestOutcome,
+  shouldShowEscapeHatch,
+  markSignSkipped,
+} from "./stageFlow.js";
 
-const MAX_RECORD_SECONDS = 8;
-const RECORD_HELP_HTML = "<strong>3-2-1 countdown, then up to " + MAX_RECORD_SECONDS + " seconds to sign. Tap Stop when done.</strong> Aim for about 3 seconds \u2014 pause a beat before and after your sign.";
+const MAX_RECORD_SECONDS = FIXED_TEST_SECONDS;
+const RECORD_HELP_HTML =
+  "<strong>3-2-1 countdown, then a fixed " +
+  MAX_RECORD_SECONDS.toFixed(1) +
+  "-second window — stops automatically.</strong> Pause a beat, sign clearly, and hold your finish until the bar ends.";
 
 // Auto-stop and submit before the clip gets close to the 10 MB upload limit.
 // (Without a timeslice the recorder hands over one blob at stop, so the hard check is the post-stop guard below.)
@@ -35,6 +62,7 @@ let recordedBytes = 0;
 const CUSTOM_MAX_CHARS = 120;
 
 const TOPIC_ORDER = [
+  { id: "starter-signs", label: "Start Here" },
   { id: "everyday-greetings", label: "Greetings" },
   { id: "daily-essentials", label: "Everyday" },
   { id: "family-reading", label: "Family & Kids" },
@@ -42,8 +70,9 @@ const TOPIC_ORDER = [
 ];
 
 let appState = loadState();
-let activeDeckId = "everyday-greetings";
-let activePhraseId = "greet-hello-meet";
+let stageState = createStageState();
+let activeDeckId = "starter-signs";
+let activePhraseId = "starter-hello";
 let customPhrase = null; // { id, target, acceptedVariants, hint }
 
 let mediaStream = null;
@@ -53,6 +82,9 @@ let recordedBlob = null;
 let recordedDuration = 0;
 let recordTimerId = null;
 let isRecording = false;
+let isCountingDown = false;
+let countdownToken = 0;
+let lastResultWasSample = false;
 
 const sessionAvatarCache = new Map(); // cacheKey(text, avatar) -> { url, avatar }
 const failedAvatars = new Set();
@@ -88,6 +120,9 @@ const el = {
   customInput: $("custom-input"),
   btnCustomGenerate: $("btn-custom-generate"),
 
+  step2: $("step-2"),
+  stagePill: $("stage-pill"),
+  stageSubtext: $("stage-subtext"),
   activePhrase: $("active-phrase"),
   signerChoices: $("signer-choices"),
   stage: $("stage"),
@@ -104,6 +139,8 @@ const el = {
 
   cameraPreview: $("camera-preview"),
   recordedPreview: $("recorded-preview"),
+  framingGuide: $("framing-guide"),
+  framingTip: $("framing-tip"),
   cameraCaption: $("camera-caption"),
   cameraPlaceholder: $("camera-placeholder"),
   cameraPlaceholderText: $("camera-placeholder-text"),
@@ -139,15 +176,23 @@ const el = {
   gradeTipsList: $("grade-tips-list"),
   practiceNote: $("practice-note"),
 
+  practiceActionsBar: $("practice-actions-bar"),
+  testActionsBar: $("test-actions-bar"),
+  btnStartTest: $("btn-start-test"),
+  btnBackPractice: $("btn-back-practice"),
   btnRecord: $("btn-record"),
-  btnStop: $("btn-stop"),
+  btnCancelTest: $("btn-cancel-test"),
   btnSample: $("btn-sample"),
   sampleCredit: $("sample-credit"),
   statusBanner: $("status-banner"),
 
   results: $("results"),
   resultsHeading: $("results-heading"),
+  resultsHeard: $("results-heard"),
   resultsMessage: $("results-message"),
+  escapeHatch: $("escape-hatch"),
+  btnPracticeAgain: $("btn-practice-again"),
+  btnSkipSign: $("btn-skip-sign"),
   replayCompare: $("replay-compare"),
   replayAvatarPane: $("replay-avatar-pane"),
   replayAvatarVideo: $("replay-avatar-video"),
@@ -180,6 +225,50 @@ function currentPhrase() {
 
 function currentAvatar() {
   return getStoredAvatar(appState);
+}
+
+/* ---------------- Two-stage Practice Live -> Test UI ---------------- */
+
+function syncStageUI() {
+  const inTest = stageState.stage === STAGE_TEST;
+  el.step2.dataset.stage = stageState.stage;
+  el.stagePill.dataset.stage = stageState.stage;
+  el.stagePill.textContent = inTest ? "Stage 2 of 2 · Test" : "Stage 1 of 2 · Practice";
+  el.stageSubtext.textContent = inTest
+    ? "Sign until Sign-Speak recognizes you to pass this stage."
+    : "Copy the signer in your mirror — no grading yet.";
+
+  el.practiceActionsBar.hidden = inTest;
+  el.testActionsBar.hidden = !inTest;
+
+  // Show the subtle framing guide overlay over the live camera on Stage 2 (Test).
+  const liveCameraShowing = Boolean(mediaStream) && !el.cameraPreview.hidden;
+  el.framingGuide.hidden = !(inTest && liveCameraShowing);
+
+  // Escape hatch only appears after 3 consecutive misses on Stage 2.
+  el.escapeHatch.hidden = !shouldShowEscapeHatch(stageState);
+}
+
+async function goToTestStage() {
+  stageState = enterTestStage(stageState);
+  resetResults();
+  showCameraLive();
+  syncStageUI();
+  if (!mediaStream) {
+    await enableCamera();
+    syncStageUI();
+  }
+  el.btnRecord.focus();
+}
+
+function goToPracticeStage() {
+  cancelActiveRecording();
+  stageState = enterPracticeStage(stageState);
+  resetResults();
+  showCameraLive();
+  restartAvatar();
+  syncStageUI();
+  el.btnStartTest.focus();
 }
 
 /* ---------------- Preferences / settings ---------------- */
@@ -312,7 +401,8 @@ function renderMasterySummary() {
   const total = all.length;
   const mastered = all.filter((p) => appState.masteredIds.includes(p.id) || (getBestGrade(appState, p.id) ?? -1) >= 90).length;
   const practiced = all.filter((p) => getBestGrade(appState, p.id) !== null).length;
-  el.masterySummaryText.textContent = mastered + " / " + total + " signs mastered" + (practiced ? " · " + practiced + " practiced" : "");
+  const streak = appState.streakDays > 0 ? " · 🔥 " + appState.streakDays + "-day streak" : "";
+  el.masterySummaryText.textContent = mastered + " / " + total + " signs mastered" + (practiced ? " · " + practiced + " practiced" : "") + streak;
   el.masteryBarFill.style.width = (total ? Math.round((mastered / total) * 100) : 0) + "%";
   const anyProgress = practiced > 0 || appState.masteredIds.length > 0 || Object.keys(appState.bestGrades || {}).length > 0;
   el.btnResetProgress.hidden = !anyProgress;
@@ -363,19 +453,26 @@ function scrollToPractice() {
 }
 
 function onPhraseChanged() {
-  if (isRecording) stopRecording({ discard: true });
+  cancelActiveRecording();
+  stageState = resetForNewSign(stageState);
   renderTopicPills();
   renderPhraseCards();
   renderMasterySummary();
   renderActivePhrase();
   resetResults();
   showCameraLive();
+  syncStageUI();
   loadReference();
 }
 
 function renderActivePhrase() {
   const { phrase } = currentPhrase();
   el.activePhrase.textContent = phrase.target;
+  if (phrase.framingTip) {
+    el.framingTip.textContent = "Framing tip: " + phrase.framingTip;
+  } else {
+    el.framingTip.textContent = "Framing tip: keep your head, shoulders, and hands clearly in frame.";
+  }
   updateCaptions();
 }
 
@@ -596,7 +693,7 @@ function syncAvatarControls() {
   el.stage.classList.toggle("avatar-hidden", avatarHidden);
 }
 
-/* ---------------- Camera & recording ---------------- */
+/* ---------------- Camera & fixed 4.5s recording ---------------- */
 
 function showStatus(message, isError = false) {
   el.statusBanner.textContent = message;
@@ -618,6 +715,7 @@ async function enableCamera() {
     el.cameraPlaceholder.hidden = true;
     el.cameraPreview.hidden = false;
     hideStatus();
+    syncStageUI();
     return true;
   } catch (err) {
     showStatus("Could not turn on the camera (" + (err?.message || "permission denied") + "). You can still press “Try Sample Clip”.", true);
@@ -629,27 +727,55 @@ function showCameraLive() {
   if (!mediaStream) return;
   el.recordedPreview.hidden = true;
   el.cameraPreview.hidden = false;
+  syncStageUI();
+}
+
+function setTestButtonsBusy(busy) {
+  el.btnRecord.hidden = busy;
+  el.btnCancelTest.hidden = !busy;
+  el.btnBackPractice.disabled = busy;
+}
+
+function cancelActiveRecording() {
+  countdownToken++;
+  if (isCountingDown) {
+    isCountingDown = false;
+    el.countdownOverlay.hidden = true;
+    setTestButtonsBusy(false);
+    el.recordHelp.innerHTML = RECORD_HELP_HTML;
+  }
+  if (isRecording) {
+    stopRecording({ discard: true });
+  }
 }
 
 async function startRecordingFlow() {
-  if (isRecording) return;
+  if (isRecording || isCountingDown) return;
+  if (stageState.stage !== STAGE_TEST) {
+    stageState = enterTestStage(stageState);
+    syncStageUI();
+  }
   resetResults();
   if (!mediaStream) {
     const ok = await enableCamera();
     if (!ok) return;
   }
   showCameraLive();
-  el.btnRecord.disabled = true;
+  setTestButtonsBusy(true);
 
-  // 3-2-1 countdown
+  // 3-2-1 countdown (cancelable so users are never stuck)
+  const myToken = ++countdownToken;
+  isCountingDown = true;
   el.countdownOverlay.hidden = false;
-  const stepMs = prefersReducedMotion() ? 600 : 750;
-  for (const step of ["Get ready… 3", "Get ready… 2", "Get ready… 1", "Sign now! (" + MAX_RECORD_SECONDS + "s)"]) {
+  const stepMs = prefersReducedMotion() ? 550 : 750;
+  for (const step of ["Get ready… 3", "Get ready… 2", "Get ready… 1", "Sign now! (" + MAX_RECORD_SECONDS.toFixed(1) + "s)"]) {
+    if (myToken !== countdownToken) return;
     el.countdownOverlay.textContent = step;
-    await new Promise((r) => setTimeout(r, step.startsWith("Sign now") ? 650 : stepMs));
+    await new Promise((r) => setTimeout(r, step.startsWith("Sign now") ? 550 : stepMs));
   }
+  if (myToken !== countdownToken) return;
+  isCountingDown = false;
   el.countdownOverlay.hidden = true;
-  el.btnRecord.disabled = false;
 
   recordedChunks = [];
   recordedBlob = null;
@@ -671,6 +797,7 @@ async function startRecordingFlow() {
     } catch {}
   }
   if (!mediaRecorder) {
+    setTestButtonsBusy(false);
     showStatus("Recording is not supported in this browser. Try “Try Sample Clip”.", true);
     return;
   }
@@ -690,14 +817,17 @@ async function startRecordingFlow() {
     el.recBadge.hidden = true;
     el.recProgress.hidden = true;
     el.recordHelp.innerHTML = RECORD_HELP_HTML;
-    el.btnStop.hidden = true;
-    el.btnRecord.hidden = false;
-    if (mediaRecorder.__discard) return;
+    setTestButtonsBusy(false);
+    if (mediaRecorder.__discard) {
+      showCameraLive();
+      return;
+    }
     recordedDuration = Math.max(0.5, (performance.now() - startTime) / 1000);
     recordedBlob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || "video/webm" });
     el.recordedPreview.src = URL.createObjectURL(recordedBlob);
     el.cameraPreview.hidden = true;
     el.recordedPreview.hidden = false;
+    syncStageUI();
     checkRecording();
   };
 
@@ -706,17 +836,15 @@ async function startRecordingFlow() {
   // Sign-Speak then rejects the clip as unreadable (HTTP 422 file_rejected) and no Grade Card appears.
   mediaRecorder.start();
   isRecording = true;
-  // Copy & Sign Along: restart the signer in sync with the recording.
+  // Sync reference signer with the fixed test window.
   el.avatarVideo.loop = loopOn;
   restartAvatar();
-  el.btnRecord.hidden = true;
-  el.btnStop.hidden = false;
   el.recBadge.hidden = false;
   el.recTimer.textContent = "REC · " + MAX_RECORD_SECONDS.toFixed(1) + "s left";
   el.recProgress.hidden = false;
   el.recProgressFill.style.width = "100%";
-  el.recordHelp.innerHTML = "<strong>Signing… tap Stop when done (auto-stops at " + MAX_RECORD_SECONDS + "s).</strong>";
-  el.practiceNote.textContent = "Signing… tap Stop when done (auto-stops at " + MAX_RECORD_SECONDS + "s).";
+  el.recordHelp.innerHTML = "<strong>Signing… auto-stops at " + MAX_RECORD_SECONDS.toFixed(1) + "s.</strong> Hold your finish until the bar ends.";
+  el.practiceNote.textContent = "Signing… auto-stops at " + MAX_RECORD_SECONDS.toFixed(1) + "s.";
 
   recordTimerId = setInterval(() => {
     const elapsed = (performance.now() - startTime) / 1000;
@@ -724,7 +852,7 @@ async function startRecordingFlow() {
     el.recTimer.textContent = "REC · " + remaining.toFixed(1) + "s left";
     el.recProgressFill.style.width = ((remaining / MAX_RECORD_SECONDS) * 100).toFixed(1) + "%";
     if (elapsed >= MAX_RECORD_SECONDS && mediaRecorder?.state === "recording") mediaRecorder.stop();
-  }, 150);
+  }, 100);
 }
 
 function stopRecording({ discard = false } = {}) {
@@ -745,10 +873,10 @@ async function checkRecording() {
   // Final size guard before upload (the Worker's limit is 10 MB).
   if (recordedBlob.size > MAX_UPLOAD_BYTES) {
     const tag = recordingDiagnosticTag({ type: recordedBlob.type, sizeBytes: recordedBlob.size, durationSeconds: recordedDuration });
-    showStatus("Your recording is over the 10 MB upload limit, so it was not sent. Please record a shorter clip (up to " + MAX_RECORD_SECONDS + " seconds) and try again." + (tag ? " " + tag : ""), true);
+    showStatus("Your recording is over the 10 MB upload limit, so it was not sent. Please try again." + (tag ? " " + tag : ""), true);
     return;
   }
-  showStatus("Checking your sign… this usually takes 10–25 seconds." + (recordedDuration > 0 ? " (Your clip: " + recordedDuration.toFixed(1) + "s)" : ""));
+  showStatus("Checking your sign with Sign-Speak… this usually takes 10–25 seconds." + (recordedDuration > 0 ? " (Your clip: " + recordedDuration.toFixed(1) + "s)" : ""));
   try {
     const result = await translateClipViaProxy({
       baseUrl: appState.proxyUrl,
@@ -763,21 +891,14 @@ async function checkRecording() {
     renderResults(result, { replayUrl: lastReplayObjectUrl, youLabel: "You", durationSeconds: recordedDuration });
   } catch (err) {
     if (isUnreadableVideoError(err)) {
-      // Show the plain-English message plus a compact, non-sensitive tag (format, size, length)
-      // so a failed phone re-test tells us exactly what was uploaded.
       const tag = recordingDiagnosticTag({ type: recordedBlob?.type, sizeBytes: recordedBlob?.size, durationSeconds: recordedDuration });
-      showStatus(UNREADABLE_VIDEO_MESSAGE + (tag ? " " + tag : "") + " Press Record to try again.", true);
+      showStatus(UNREADABLE_VIDEO_MESSAGE + (tag ? " " + tag : "") + " Press Start 4.5s Test to try again.", true);
     } else {
-      showStatus((err?.message || "Could not check your sign.") + " Press Record to try again.", true);
+      showStatus((err?.message || "Could not check your sign.") + " Press Start 4.5s Test to try again.", true);
     }
   }
 }
 
-/**
- * Brings freshly shown results into view without making the learner hunt for them.
- * Goal: the Grade Card (score, verdict, word diff) is fully visible, ideally with the camera
- * pane still on screen above it. Never scrolls if everything already fits in the viewport.
- */
 function revealResults() {
   requestAnimationFrame(() => {
     const vh = window.innerHeight;
@@ -785,33 +906,26 @@ function revealResults() {
     const resultsRect = el.results.getBoundingClientRect();
     const cardRect = card.getBoundingClientRect();
     const stageRect = el.stage.getBoundingClientRect();
-    const tryRect = el.btnTryAgain && !el.btnTryAgain.closest("[hidden]") ? el.btnTryAgain.getBoundingClientRect() : null;
     const behavior = prefersReducedMotion() ? "auto" : "smooth";
     const docTop = (rect) => rect.top + window.scrollY;
 
-    // Already good: videos and the Grade Card (score + word diff) are all on screen.
     const cardVisible = cardRect.top >= 0 && cardRect.bottom <= vh;
     if (cardVisible && stageRect.bottom > 0 && stageRect.top < vh) return;
 
-    // Prefer: both video panes on screen with the Grade Card right beneath them.
     const stageTopDoc = docTop(stageRect);
     const cardBottomDoc = cardRect.bottom + window.scrollY;
     if (cardBottomDoc - stageTopDoc <= vh - 12) {
       window.scrollTo({ top: Math.max(0, stageTopDoc - 6), behavior });
       return;
     }
-    // Otherwise keep the learner's camera pane and the Grade Card together.
     const camPane = document.getElementById("camera-pane");
     const camRect = camPane.getBoundingClientRect();
     if (cardBottomDoc - docTop(camRect) <= vh - 12) {
       window.scrollTo({ top: Math.max(0, docTop(camRect) - 6), behavior });
       return;
     }
-    // Grade Card taller than the remaining space: keep the Grade Card bottom in view while
-    // leaving as much of the video panes above it as possible (at least the results top).
     const want = docTop(cardRect) + cardRect.height - vh + 8;
     let target = Math.min(Math.max(0, docTop(resultsRect) - 6), Math.max(0, want));
-    // Never scroll past the Grade Card top.
     target = Math.min(target, Math.max(0, docTop(cardRect) - 6));
     window.scrollTo({ top: target, behavior });
   });
@@ -822,6 +936,8 @@ function showLocalReplayOnly(blob) {
   lastReplayObjectUrl = URL.createObjectURL(blob);
   el.results.hidden = false;
   el.gradeCard.hidden = true;
+  el.resultsHeard.hidden = true;
+  el.escapeHatch.hidden = true;
   el.resultsHeading.textContent = "Your recording is ready";
   el.resultsHeading.className = "results-heading neutral";
   el.resultsMessage.textContent = "Watch yourself next to the signer and compare.";
@@ -836,19 +952,21 @@ function showLocalReplayOnly(blob) {
 /* ---------------- Sample clip ---------------- */
 
 function runSampleClip() {
-  if (isRecording) stopRecording({ discard: true });
+  cancelActiveRecording();
   const deck = PRACTICE_DECKS.find((d) => d.id === SAMPLE_CLIP_FIXTURE.deckId);
   activeDeckId = deck.id;
   activePhraseId = SAMPLE_CLIP_FIXTURE.phraseId;
+  stageState = resetForNewSign(stageState);
   renderTopicPills();
   renderPhraseCards();
   renderActivePhrase();
+  syncStageUI();
   loadReference();
   el.sampleCredit.hidden = false;
   hideStatus();
   renderResults(SAMPLE_CLIP_FIXTURE.realSignSpeakResult, {
     replayUrl: SAMPLE_CLIP_FIXTURE.videoUrl,
-    youLabel: "Sample signer",
+    youLabel: "Sample signer (14s sentence)",
     sample: true,
   });
 }
@@ -858,6 +976,7 @@ function runSampleClip() {
 function resetResults() {
   el.results.hidden = true;
   el.sampleCredit.hidden = true;
+  el.resultsHeard.hidden = true;
   hideStatus();
   try { el.replayAvatarVideo.pause(); el.replayYouVideo.pause(); } catch {}
 }
@@ -889,7 +1008,7 @@ function fillChips(container, tokens, emptyText) {
   tokens.forEach((tok) => {
     const chip = document.createElement("span");
     chip.className = "word-chip " + tok.status;
-    chip.textContent = tok.word + (tok.status === "missed" ? "\u00a0✗" : tok.status === "extra" ? "\u00a0+" : tok.status === "matched" || tok.status === "equivalent" ? "\u00a0✓" : "");
+    chip.textContent = tok.word + (tok.status === "missed" ? " ✗" : tok.status === "extra" ? " +" : tok.status === "matched" || tok.status === "equivalent" ? " ✓" : "");
     if (tok.status === "missed") chip.title = "Missed";
     if (tok.status === "extra") chip.title = "Extra word";
     if (tok.status === "equivalent") chip.title = "Counted as the same meaning";
@@ -937,6 +1056,7 @@ function renderGradeCard(grade, bestInfo) {
 }
 
 function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false, durationSeconds = null } = {}) {
+  lastResultWasSample = Boolean(sample);
   const { phrase } = currentPhrase();
   const grade = gradeAttempt({
     target: phrase.target,
@@ -946,26 +1066,59 @@ function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false,
     durationSeconds: sample ? null : durationSeconds,
   });
   const evaluation = grade.evaluation;
+  const passed = grade.band === "passed";
 
   let bestInfo = null;
   if (!sample) {
-    appState = recordPracticeAttempt(appState, { phraseId: phrase.id, matched: false });
+    stageState = applyTestOutcome(stageState, { passed });
+    appState = recordPracticeAttempt(appState, { phraseId: phrase.id, matched: passed });
     bestInfo = recordGrade(appState, progressKey(phrase), grade.score);
     appState = bestInfo.state;
     renderPhraseCards();
     renderMasterySummary();
   }
 
+  // Plainly show what Sign-Speak heard on every check.
+  el.resultsHeard.hidden = false;
+  el.resultsHeard.innerHTML = "";
+  const heardLabel = document.createTextNode("Sign-Speak heard: ");
+  const heardStrong = document.createElement("strong");
+  heardStrong.textContent = evaluation.recognizedText ? "“" + evaluation.recognizedText + "”" : "(nothing recognized clearly)";
+  el.resultsHeard.appendChild(heardLabel);
+  el.resultsHeard.appendChild(heardStrong);
+
   let heading;
-  if (grade.band === "passed") heading = "Great job! Your sign was understood. 🎉";
-  else if (grade.band === "almost") heading = "Good try! You’re almost there.";
-  else heading = "Nice effort! Let’s practice once more.";
-  if (sample) heading = grade.band === "passed" ? "Sample checked: understood! 🎉" : "Sample checked";
+  if (sample) {
+    heading = passed ? "Sample checked: Pass! ✅" : "Sample checked";
+  } else if (passed) {
+    heading = "Pass! ✅ Your sign was recognized.";
+  } else if (grade.band === "almost") {
+    heading = "Almost there — try again!";
+  } else {
+    heading = "Not recognized yet — try again!";
+  }
   el.resultsHeading.textContent = heading;
   el.resultsHeading.className = "results-heading " + grade.band;
-  el.resultsMessage.textContent = sample
-    ? "This is the sample clip being checked, so you can see how your grade looks."
-    : "Here is your grade for this try.";
+
+  if (sample) {
+    el.resultsMessage.textContent = "This is a verified 14-second sentence clip (“Every day, my daughter and I read a book together.”) showing how Sign-Speak grades a sign.";
+  } else if (passed) {
+    el.resultsMessage.textContent = "Stage passed! Ready to unlock the next sign?";
+  } else {
+    el.resultsMessage.textContent = "Stay right here on Test and try again — Sign-Speak passes you as soon as it recognizes your sign (attempt " + stageState.consecutiveMisses + ").";
+  }
+
+  // Button hierarchy: Pass highlights Next sign; Miss highlights instant Try again (and reveals 3-miss escape hatch).
+  if (passed || sample) {
+    el.btnNext.hidden = false;
+    el.btnNext.className = "btn btn-primary";
+    el.btnTryAgain.className = "btn btn-secondary";
+    el.btnTryAgain.textContent = sample ? "Test myself" : "Try again";
+  } else {
+    el.btnNext.hidden = true;
+    el.btnTryAgain.className = "btn btn-primary";
+    el.btnTryAgain.textContent = "Try again";
+  }
 
   renderGradeCard(grade, bestInfo);
 
@@ -986,6 +1139,7 @@ function renderResults(apiResult, { replayUrl, youLabel = "You", sample = false,
   const mastered = PRACTICE_DECKS.flatMap((d) => d.phrases).filter((p) => appState.masteredIds.includes(p.id) || (getBestGrade(appState, p.id) ?? -1) >= 90).length;
   el.progressLine.textContent = "Signs mastered so far: " + mastered + " of " + total + ".";
 
+  syncStageUI();
   el.results.hidden = false;
   revealResults();
 }
@@ -997,10 +1151,14 @@ function playBothReplays() {
   });
 }
 
-function nextPhrase() {
+function advancePhrase({ skipped = false } = {}) {
+  const { phrase } = currentPhrase();
+  if (skipped) {
+    stageState = markSignSkipped(stageState, phrase.id);
+  }
   if (customPhrase && activePhraseId === customPhrase.id) {
-    activeDeckId = "everyday-greetings";
-    activePhraseId = "greet-hello-meet";
+    activeDeckId = "starter-signs";
+    activePhraseId = "starter-hello";
   } else {
     const deck = PRACTICE_DECKS.find((d) => d.id === activeDeckId) || PRACTICE_DECKS[0];
     const idx = deck.phrases.findIndex((p) => p.id === activePhraseId);
@@ -1015,6 +1173,10 @@ function nextPhrase() {
   }
   onPhraseChanged();
   scrollToPractice();
+}
+
+function nextPhrase() {
+  advancePhrase({ skipped: false });
 }
 
 /* ---------------- Events ---------------- */
@@ -1087,15 +1249,27 @@ el.avatarVideo.addEventListener("error", () => {
 });
 
 el.btnEnableCamera.addEventListener("click", enableCamera);
+el.btnStartTest.addEventListener("click", goToTestStage);
+el.btnBackPractice.addEventListener("click", goToPracticeStage);
+el.btnPracticeAgain.addEventListener("click", goToPracticeStage);
+el.btnSkipSign.addEventListener("click", () => advancePhrase({ skipped: true }));
 el.btnRecord.addEventListener("click", startRecordingFlow);
-el.btnStop.addEventListener("click", () => stopRecording());
+el.btnCancelTest.addEventListener("click", cancelActiveRecording);
 el.btnSample.addEventListener("click", runSampleClip);
 el.btnReplayBoth.addEventListener("click", playBothReplays);
 el.btnTryAgain.addEventListener("click", () => {
+  if (lastResultWasSample) {
+    goToTestStage();
+    return;
+  }
   resetResults();
   showCameraLive();
   restartAvatar();
-  el.btnRecord.focus();
+  if (stageState.stage === STAGE_TEST && mediaStream) {
+    startRecordingFlow();
+  } else {
+    el.btnRecord.focus();
+  }
 });
 el.btnNext.addEventListener("click", nextPhrase);
 
@@ -1108,5 +1282,6 @@ renderSignerChoices();
 renderMasterySummary();
 syncMirror();
 syncAvatarControls();
+syncStageUI();
 loadUpstreamAvatars();
 loadReference();
