@@ -9,7 +9,7 @@ Built by **Perpetual Grove Software Engineering & Research (PG-SER)** for the **
 ## Folder Structure
 
 ```
-/workspace/iris5/app/
+sign-and-check/
 ├── README.md
 ├── package.json                 # Unified test & local server scripts
 ├── worker/                      # Deploy-ready Cloudflare Worker Proxy
@@ -44,13 +44,13 @@ Built by **Perpetual Grove Software Engineering & Research (PG-SER)** for the **
 
 ### 1. Run All Automated Tests
 ```bash
-cd /workspace/iris5/app
+cd sign-and-check
 npm test
 ```
 
 ### 2. Serve the Frontend Locally
 ```bash
-cd /workspace/iris5/app
+cd sign-and-check
 npm run serve:frontend
 # Open http://localhost:8080
 ```
@@ -62,7 +62,7 @@ Click **Try Sample Clip (No Camera Needed)** to experience the complete Sign-Spe
 
 ### 1. Deploy the Cloudflare Worker Proxy
 ```bash
-cd /workspace/iris5/app/worker
+cd sign-and-check/worker
 # Store your Sign-Speak secret key securely as a Worker secret (never commit it):
 wrangler secret put SIGNSPEAK_API_KEY
 # Optional: set a shared judge access code if desired
