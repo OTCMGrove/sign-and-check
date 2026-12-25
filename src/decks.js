@@ -177,15 +177,6 @@ export const PRACTICE_DECKS = [
         framingTip: "Front lighting helps fingers stay crisp and readable.",
       },
       {
-        id: "ess-bathroom",
-        target: "Where is the bathroom?",
-        acceptedVariants: ["Where is the restroom", "Where's the bathroom", "Where's the restroom", "Bathroom where"],
-        difficulty: "Phrase",
-        hint: "bathroom restroom location",
-        paceTip: "Furrow eyebrows slightly for WH-questions (WHERE) in ASL.",
-        framingTip: "Stay centered and keep hands at mid-chest level.",
-      },
-      {
         id: "ess-repeat-slowly",
         target: "Can you repeat that slowly?",
         acceptedVariants: ["Please repeat that slowly", "Can you sign that again slowly", "Repeat slowly please"],
