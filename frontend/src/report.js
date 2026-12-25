@@ -6,7 +6,7 @@
  * A person reviews reports before any app update; nothing changes the app automatically.
  */
 
-export const APP_VERSION = "v8";
+export const APP_VERSION = "v9";
 
 export const REPORT_LIMITS = Object.freeze({ target: 160, heard: 300, note: 280, appVersion: 24 });
 

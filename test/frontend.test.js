@@ -903,14 +903,14 @@ test("v7: UI contracts for two-stage Practice -> Test, framing guide, Cancel, Si
 
 // ---------------- v8 final polish ----------------
 
-test("v8 bathroom synonyms: plurals and washroom/toilet map to bathroom; 'bath' never does", async () => {
-  const { findPhrase } = await import("../frontend/src/decks.js");
+test("v8 bathroom synonyms still work for custom typed phrases; 'bath' never maps to bathroom", async () => {
   const { gradeAttempt } = await import("../frontend/src/grading.js");
-  let phrase = null;
-  for (const deck of PRACTICE_DECKS) for (const p of deck.phrases || []) if (p.id === "ess-bathroom") phrase = p;
-  assert.ok(phrase, "ess-bathroom exists");
-  assert.equal(phrase.target, "Where is the bathroom?");
-  const args = { target: phrase.target, acceptedVariants: phrase.acceptedVariants, confidence: 0.9 };
+  // The predefined card was removed in v9; the synonym map stays for phrases a learner types in.
+  const args = {
+    target: "Where is the bathroom?",
+    acceptedVariants: ["Where is the restroom", "Where's the bathroom", "Where's the restroom", "Bathroom where"],
+    confidence: 0.9,
+  };
   for (const heard of [
     "Where are the bathrooms?",
     "Where are the restrooms",
@@ -940,6 +940,69 @@ test("v8 bathroom synonyms: plurals and washroom/toilet map to bathroom; 'bath' 
   assert.equal(normalizeText("Bathrooms & toilets"), "bathroom bathroom");
 });
 
+// ---------------- v9: bathroom/restroom removed from predefined questions ----------------
+
+const BANNED_PREDEFINED = /bath\s*room|rest\s*room|wash\s*room|toilet/i;
+
+test("v9 no predefined deck item, variant, hint, tip, or sample fixture mentions bathroom/restroom/washroom/toilet", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.equal(PRACTICE_DECKS.length, 5);
+  const all = PRACTICE_DECKS.flatMap((d) => d.phrases);
+  assert.equal(all.length, 18, "19 predefined phrases before v9, 18 after removing ess-bathroom");
+  const essentials = PRACTICE_DECKS.find((d) => d.id === "daily-essentials");
+  assert.deepEqual(essentials.phrases.map((p) => p.id), ["ess-learning-asl", "ess-water", "ess-repeat-slowly"]);
+  assert.equal(all.some((p) => p.id === "ess-bathroom"), false);
+  for (const deck of PRACTICE_DECKS) {
+    for (const field of [deck.id, deck.title, deck.shortLabel, deck.description]) {
+      assert.doesNotMatch(String(field || ""), BANNED_PREDEFINED, deck.id);
+    }
+    for (const p of deck.phrases) {
+      const texts = [p.id, p.target, p.hint, p.paceTip, p.framingTip, p.difficulty, ...(p.acceptedVariants || [])];
+      for (const t of texts) assert.doesNotMatch(String(t || ""), BANNED_PREDEFINED, p.id + ": " + t);
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(SAMPLE_CLIP_FIXTURE), BANNED_PREDEFINED);
+  assert.doesNotMatch(JSON.stringify(CACHED_AVATAR_REFS), BANNED_PREDEFINED);
+  // UI copy, placeholders, and hints in the page itself.
+  const html = readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, BANNED_PREDEFINED);
+});
+
+test("v9 stale ess-bathroom in saved localStorage loads cleanly and never resurfaces the removed card", async () => {
+  const storage = await import("../frontend/src/storage.js");
+  const mem = new Map();
+  globalThis.window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) } };
+  mem.set(
+    "iris5_sign_and_check_v1",
+    JSON.stringify({
+      masteredIds: ["starter-hello", "ess-bathroom", "ess-water"],
+      bestGrades: { "ess-bathroom": 100, "ess-water": 95, "starter-hello": 92 },
+      totalAttempts: 12,
+      streakDays: 2,
+      lastPracticeDate: "2026-12-24",
+      preferences: { avatar: "v2-subject-3" },
+    }),
+  );
+  const state = storage.loadState();
+  assert.equal(state.preferences.avatar, "v2-subject-3");
+  assert.equal(storage.getBestGrade(state, "ess-water"), 95);
+  // Same counting rule the UI uses: only phrases that still exist in the decks count.
+  const all = PRACTICE_DECKS.flatMap((d) => d.phrases);
+  const mastered = all.filter((p) => state.masteredIds.includes(p.id) || (storage.getBestGrade(state, p.id) ?? -1) >= 90).length;
+  assert.equal(mastered, 2, "stale ess-bathroom is ignored; hello + water count");
+  assert.equal(all.length, 18);
+  // A stale id resolves to a real card instead of crashing.
+  const fallback = findPhrase("daily-essentials", "ess-bathroom");
+  assert.equal(fallback.deck.id, "daily-essentials");
+  assert.equal(fallback.phrase.id, "ess-learning-asl");
+  assert.doesNotMatch(JSON.stringify(fallback), BANNED_PREDEFINED);
+  // Recording new progress keeps working alongside the stale entry.
+  const r = storage.recordGrade(state, "ess-repeat-slowly", 91);
+  assert.equal(r.mastered, true);
+  assert.equal(storage.getBestGrade(storage.loadState(), "ess-repeat-slowly"), 91);
+  delete globalThis.window;
+});
+
 test("v8 report builder keeps only text fields, caps lengths, handles missing confidence, never carries media", async () => {
   const { buildMissReport, formatMissReportText, formatConfidence, REPORT_LIMITS } = await import("../frontend/src/report.js");
   const r = buildMissReport({
@@ -953,7 +1016,7 @@ test("v8 report builder keeps only text fields, caps lengths, handles missing co
     email: "someone@example.com",
   });
   assert.deepEqual(Object.keys(r).sort(), ["appVersion", "confidence", "heard", "note", "target"]);
-  assert.equal(r.appVersion, "v8");
+  assert.equal(r.appVersion, "v9");
   assert.equal(r.confidence, 0.5);
   const json = JSON.stringify(r);
   assert.doesNotMatch(json, /blob:|data:|video|email|someone/);

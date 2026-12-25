@@ -30,7 +30,7 @@ Built by **Perpetual Grove Software Engineering & Research (PG-SER)** for the **
 │   │   └── avatar_hello_slg3.mp4 # Verified Sign-Speak slg.3.sm 720p reference avatar clip
 │   └── src/
 │       ├── app.js               # Decks, Sample Clip instant mode, Webcam MediaRecorder w/ consent, Upload
-│       ├── decks.js             # 4 guided decks (16 phrases) + verified IRIS 5 sample output
+│       ├── decks.js             # 5 guided decks (18 phrases) + verified IRIS 5 sample output
 │       ├── matcher.js           # Normalized English comparison & honest 3-state feedback engine
 │       ├── storage.js           # Local-only browser progress & accessibility preference storage
 │       └── api.js               # Worker proxy client
